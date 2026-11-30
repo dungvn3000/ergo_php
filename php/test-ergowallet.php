@@ -1,0 +1,93 @@
+<?php
+// Unit tests for ErgoWallet: unit conversion + the CLI wrapper (against tests/fake-cli.php, no node/network). Run: php php/test-ergowallet.php
+require_once __DIR__ . '/ErgoWallet.php';
+
+$eq = function ($got, $want, $what) { if ($got !== $want) throw new LogicException("$what: got '$got', want '$want'"); };
+$throws = function (callable $f, $what, string $class = InvalidArgumentException::class, ?string $msg = null) {
+    try { $f(); } catch (Throwable $e) {
+        if (!$e instanceof $class) throw new LogicException("$what: expected $class, got " . get_class($e) . ': ' . $e->getMessage());
+        if ($msg !== null && !str_contains($e->getMessage(), $msg)) throw new LogicException("$what: message '{$e->getMessage()}' lacks '$msg'");
+        return;
+    }
+    throw new LogicException("expected exception: $what");
+};
+
+foreach ([
+    ['1', '1000000000'], ['1.5', '1500000000'], ['0.0011', '1100000'], ['0.000000001', '1'], ['0', '0'],
+    ['0.10', '100000000'], ['1.500000000000', '1500000000'], [2, '2000000000'],
+    ['92233720368.547758071', '92233720368547758071'], // > PHP_INT_MAX: still exact
+] as [$erg, $nano]) {
+    $eq(ErgoWallet::toNano($erg), $nano, "toNano($erg)");
+}
+foreach ([
+    ['1000000000', '1'], ['1500000000', '1.5'], ['1100000', '0.0011'], ['1', '0.000000001'], ['0', '0'], [2000000000, '2'],
+    ['92233720368547758071', '92233720368.547758071'], ['000123', '0.000000123'],
+] as [$nano, $erg]) {
+    $eq(ErgoWallet::fromNano($nano), $erg, "fromNano($nano)");
+}
+// tokens with other decimals
+$eq(ErgoWallet::toNano('1.5', 2), '150', 'toNano 2 decimals');
+$eq(ErgoWallet::fromNano('150', 2), '1.5', 'fromNano 2 decimals');
+$eq(ErgoWallet::toNano('7', 0), '7', 'toNano 0 decimals');
+$eq(ErgoWallet::fromNano('7', 0), '7', 'fromNano 0 decimals');
+// round trip
+foreach (['0.000000001', '12.345', '1000000'] as $erg) $eq(ErgoWallet::fromNano(ErgoWallet::toNano($erg)), $erg, "round trip $erg");
+
+$throws(fn () => ErgoWallet::toNano('0.0000000001'), 'too many decimals');
+$throws(fn () => ErgoWallet::toNano('1.5', 0), 'decimals on 0-decimal token');
+foreach (['-1', '1,5', '1e9', '', '.5', 'abc'] as $bad) $throws(fn () => ErgoWallet::toNano($bad), "toNano('$bad')");
+foreach (['-1', '1.5', ''] as $bad) $throws(fn () => ErgoWallet::fromNano($bad), "fromNano('$bad')");
+
+// ---- blake2b256: known vectors + same result as Fleet's blake2b256 (checked in node: pin bytes 0x1234)
+$eq(ErgoWallet::blake2b256(''), '0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8', 'blake2b256 empty');
+$eq(ErgoWallet::blake2b256('abc'), 'bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319', 'blake2b256 abc');
+$eq(ErgoWallet::blake2b256(hex2bin('1234')), '35826d51e070a6d9ac7e69df455191dc02f66678879a12511f5a91d8befacb11', 'blake2b256 = Fleet');
+
+// ---- CLI wrapper, with the fake CLI run by this same PHP binary
+$fake = fn (?string $mnemonic = null, string $network = 'mainnet') => new ErgoWallet(__DIR__ . '/tests/fake-cli.php', $mnemonic, $network, PHP_BINARY);
+$mode = fn (string $m) => putenv("FAKE=$m");
+$mode('echo');
+
+// send: full argument list, in order
+$r = $fake()->send('9to', '1000', ['tid' => '5'], '2000', 3, true, ['box1', 'box2'], ['R4' => 'bytes:ab', 'R5' => 'int:7'], true);
+$eq(json_encode($r['args']), json_encode(['send', '--index', '3', '--to', '9to', '--box', 'box1', '--box', 'box2',
+    '--reg', 'R4=bytes:ab', '--reg', 'R5=int:7', '--amount', '1000', '--token', 'tid:5', '--fee', '2000', '--dry-run', '--box-last']), 'send args');
+// send: optional parts left out (sweep)
+$r = $fake()->send(null, null, boxes: ['b']);
+$eq(json_encode($r['args']), json_encode(['send', '--index', '0', '--box', 'b']), 'send sweep args');
+
+// compile / balance / addresses
+$r = $fake()->compile('pk && HEIGHT > d', ['pk' => 'pk:9x', 'd' => 'int:5']);
+$eq(json_encode($r['args']), json_encode(['compile', '--script', 'pk && HEIGHT > d', '--const', 'pk=pk:9x', '--const', 'd=int:5']), 'compile args');
+$eq(json_encode($fake()->balance('9a')['args']), json_encode(['balance', '9a']), 'balance args');
+$eq(json_encode($fake()->status('abc')['args']), json_encode(['status', 'abc']), 'status args');
+$eq(json_encode($fake()->addresses(2, 5)), json_encode([['index' => 0, 'address' => '9fake']]), 'addresses unwraps');
+
+// no shell: metacharacters arrive as one literal argument
+$evil = 'x"; touch /tmp/pwned_ergo; echo "$(id) `id` \\ \'';
+$eq($fake()->balance($evil)['args'][1], $evil, 'shell metacharacters passed literally');
+
+// secrets via env, never argv; network
+$r = $fake('word1 word2')->balance('9a');
+$eq($r['mnemonic'], 'word1 word2', 'mnemonic in env');
+$eq(str_contains(json_encode($r['args']), 'word1'), false, 'mnemonic not in argv');
+$eq($r['network'], 'mainnet', 'default network');
+$eq($fake(network: 'testnet')->balance('9a')['network'], 'testnet', 'testnet network');
+putenv('ERGO_NETWORK=testnet'); // parent env must not override the constructor choice
+$eq($fake()->balance('9a')['network'], 'mainnet', 'constructor network wins over parent env');
+putenv('ERGO_NETWORK');
+
+// compiled binary (no extension) is executed directly, not through the interpreter
+$r = (new ErgoWallet(__DIR__ . '/tests/fake-bin', node: '/nonexistent-node'))->balance('9a');
+$eq([$r['args'], $r['bin']], ['balance 9a', true], 'binary runs directly');
+
+// errors
+$mode('error');   $throws(fn () => $fake()->balance('9a'), 'cli error', RuntimeException::class, 'boom');
+$mode('exit2');   $throws(fn () => $fake()->balance('9a'), 'non-zero exit', RuntimeException::class, 'exit 2');
+$mode('garbage'); $throws(fn () => $fake()->balance('9a'), 'bad output', RuntimeException::class, 'bad output');
+$throws(fn () => (new ErgoWallet('/nonexistent.mjs', node: PHP_BINARY))->balance('9a'), 'missing script', RuntimeException::class);
+// big numbers stay exact
+$mode('bigint');  $eq($fake()->balance('9a')['nanoErgs'], '92233720368547758071', 'bigint as string');
+putenv('FAKE');
+
+echo "ok php ergowallet\n";

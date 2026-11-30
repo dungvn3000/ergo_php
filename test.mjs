@@ -1,0 +1,146 @@
+// CLI self-check against fake-node.mjs (node API + mempool + sigmastate verification). Run: node test.mjs
+import assert from "node:assert";
+import { execFile } from "node:child_process";
+import { ErgoHDKey, generateMnemonic } from "@fleet-sdk/wallet";
+import { compile } from "@fleet-sdk/compiler";
+import { SInt, SSigmaProp, SGroupElement } from "@fleet-sdk/serializer";
+import { blake2b256, hex } from "@fleet-sdk/crypto";
+import { startFakeNode } from "./fake-node.mjs";
+// ERGO_CLI=dist/ergo-wallet runs the tests against the compiled single-file binary
+const [BIN, ...PRE] = process.env.ERGO_CLI ? [process.env.ERGO_CLI] : ["node", "ergo-wallet.mjs"];
+
+const mnemonic = generateMnemonic(160);
+const key = ErgoHDKey.fromMnemonicSync(mnemonic, { passphrase: "" }).deriveChild(0);
+const me = key.address.encode();
+const to = "9hY16vzHmmfyVBwKeFGHvb2bMFsG94A1u7To1QWtUokACyFVENQ";
+const TOKEN = "c".repeat(64);
+
+const node = await startFakeNode();
+const wallet = node.fund(key.address.ergoTree, 10_000_000_000, [{ tokenId: TOKEN, amount: 500 }]);
+// time-lock contract box, same as ergo-fleet-sdk-example/TimeLockContract (deadline already passed)
+const lockTree = compile("ownerPK && HEIGHT > deadline", { map: { ownerPK: SSigmaProp(SGroupElement(key.publicKey)), deadline: SInt(1400000) } }).toHex();
+const lockBox = node.fund(lockTree, 10_000_000);
+const spentBox = node.fund(lockTree, 10_000_000);
+node.spend(spentBox.boxId);
+// pin-lock contract box, same as ergo-fleet-sdk-example/PinLockContract (pin "1234" = bytes 0x1234)
+const PIN = "1234", PIN_HASH = hex.encode(blake2b256(hex.decode(PIN)));
+const pinTree = compile("sigmaProp(SELF.R4[Coll[Byte]].get == blake2b256(OUTPUTS(0).R4[Coll[Byte]].get))").toHex();
+const pinBox = node.addBox({ transactionId: "a".repeat(64), index: 0, value: 3_000_000, ergoTree: pinTree, creationHeight: 1300000, additionalRegisters: { R4: `0e20${PIN_HASH}` } });
+
+const env = { ...process.env, ERGO_MNEMONIC: mnemonic, ERGO_NODE_URL: node.url };
+const cli = (...args) => new Promise((ok) => execFile(BIN, [...PRE, ...args], { env }, (err, out) => ok({ code: err?.code ?? 0, out, r: JSON.parse(out) })));
+const dry = (...args) => cli("send", "--dry-run", ...args);
+const sum = (tx, f) => tx.outputs.reduce((s, o) => s + f(o), 0n);
+const tokenSum = (o) => o.assets.filter((a) => a.tokenId === TOKEN).reduce((s, a) => s + BigInt(a.amount), 0n);
+const valid = (tx) => node.verify(tx).every(Boolean);
+function checkTx({ tx }) {
+  assert.ok(valid(tx), "every input must verify");
+  assert.equal(sum(tx, (o) => BigInt(o.value)), 10_000_000_000n, "ERG must balance");
+  assert.equal(sum(tx, tokenSum), 500n, "tokens must balance (not burned)");
+}
+
+// ---- ERG / tokens
+let { out, r } = await dry("--to", to, "--amount", "1000000000");
+checkTx(r);
+assert.equal(r.tx.outputs[0].value, 1000000000);
+assert.match(out, /"value":\d+/, "values must be JSON numbers");
+assert.equal(r.outputBoxIds[0], r.tx.outputs[0].boxId);
+
+({ r } = await dry("--to", to, "--token", `${TOKEN}:120`)); // token only: recipient gets 120 tokens + min box value
+checkTx(r);
+assert.equal(r.tx.outputs[0].value, 1000000);
+assert.equal(tokenSum(r.tx.outputs[0]), 120n);
+
+let bad = await dry("--to", to, "--token", `${TOKEN}:501`);
+assert.equal(bad.code, 1);
+assert.match(bad.r.error, /Insufficient/);
+bad = await dry("--to", to, "--token", "xyz:1");
+assert.match(bad.r.error, /--token must be/);
+
+// ---- compile
+const c = await cli("compile", "--script", "ownerPK && HEIGHT > deadline", "--const", `ownerPK=pk:${me}`, "--const", "deadline=int:1400000");
+assert.equal(c.r.ergoTree, lockTree);
+
+// ---- contracts via --box
+({ r } = await dry("--box", lockBox.boxId)); // no --to: sweep to own address
+assert.equal(r.to, r.from);
+assert.ok(r.tx.inputs.some((i) => i.boxId === lockBox.boxId), "contract box must be an input");
+assert.ok(valid(r.tx), "time-lock input must verify after deadline");
+
+({ r } = await dry("--box", lockBox.boxId, "--to", to, "--amount", "5000000"));
+assert.equal(r.to, to);
+assert.equal(r.tx.outputs[0].value, 5000000);
+
+bad = await dry("--box", spentBox.boxId);
+assert.match(bad.r.error, /not found or already spent/);
+bad = await dry("--box", "../../x");
+assert.match(bad.r.error, /invalid --box/);
+
+({ r } = await dry("--to", to, "--amount", "3000000", "--reg", `R4=bytes:${PIN_HASH}`)); // pin-lock deposit
+assert.equal(r.tx.outputs[0].additionalRegisters.R4, `0e20${PIN_HASH}`);
+({ r } = await dry("--box", pinBox.boxId, "--to", me, "--amount", "1900000", "--reg", `R4=bytes:${PIN}`)); // pin-lock withdraw
+assert.ok(valid(r.tx), "pin-lock withdraw must verify");
+assert.equal(r.tx.outputs[0].additionalRegisters.R4, "0e021234");
+
+bad = await dry("--to", to, "--amount", "1000000", "--reg", "R3=bytes:00");
+assert.match(bad.r.error, /--reg must be R4..R9/);
+bad = await dry("--to", to, "--amount", "1000000", "--reg", "R5=bytes:00");
+assert.equal(bad.code, 1, "R5 without R4 must fail (registers densely packed)");
+bad = await dry("--box", pinBox.boxId, "--reg", "R4=bytes:00");
+assert.match(bad.r.error, /--reg needs --to/);
+
+// ---- input order: picked boxes first by default, last with --box-last (pin box 3M < 5M + fee, so a wallet box is added)
+({ r } = await dry("--box", pinBox.boxId, "--to", me, "--amount", "5000000", "--reg", `R4=bytes:${PIN}`));
+assert.equal(r.tx.inputs[0].boxId, pinBox.boxId);
+({ r } = await dry("--box", pinBox.boxId, "--to", me, "--amount", "5000000", "--reg", `R4=bytes:${PIN}`, "--box-last"));
+assert.equal(r.tx.inputs.length, 2);
+assert.equal(r.tx.inputs.at(-1).boxId, pinBox.boxId);
+assert.ok(valid(r.tx), "reordered tx must still verify");
+
+// ---- mempool: send twice without waiting for a block; the 2nd spends the 1st one's change
+const s1 = await cli("send", "--to", to, "--amount", "1000000000");
+assert.ok(s1.r.txId, s1.out);
+assert.equal((await cli("status", s1.r.txId)).r.status, "pending");
+const s2 = await cli("send", "--to", to, "--amount", "1000000000");
+assert.ok(s2.r.txId, `2nd send must not double spend: ${s2.out}`);
+assert.equal(node.mempool.length, 2);
+const s1Change = s1.r.outputBoxIds.at(-1);
+assert.ok(node.mempool[1].inputs.some((i) => i.boxId === s1Change), "2nd tx chains on the 1st one's unconfirmed change");
+assert.ok(!node.mempool[1].inputs.some((i) => i.boxId === wallet.boxId), "2nd tx must not reuse the box the 1st is spending");
+const bal = await cli("balance", me);
+assert.equal(bal.r.unconfirmed.nanoErgs > 0, true);
+
+// --box on a box a pending tx is spending -> clear error; on an unconfirmed output -> usable
+bad = await dry("--box", wallet.boxId);
+assert.match(bad.r.error, /being spent by pending tx/);
+const deposit = await cli("send", "--to", c.r.address, "--amount", "10000000"); // into the time-lock, still pending
+const pendingLock = deposit.r.outputBoxIds[0];
+({ r } = await dry("--box", pendingLock));
+assert.ok(r.tx.inputs.some((i) => i.boxId === pendingLock), "unconfirmed contract box usable via --box");
+
+// status after mining
+node.mine();
+const st = (await cli("status", s1.r.txId)).r;
+assert.deepEqual([st.status, st.height, st.confirmations], ["confirmed", node.height, 1]);
+assert.equal((await cli("status", "a".repeat(64))).r.status, "not_found");
+assert.match((await cli("status", "xyz")).r.error, /invalid tx id/);
+
+// ---- amounts above 2^53 survive the node's JSON (raw numbers) exactly
+const BIG = "9000000000000000001", BIGTOKEN = "d".repeat(64);
+node.fund(key.address.ergoTree, 5_000_000, [{ tokenId: BIGTOKEN, amount: BIG }]);
+({ r } = await dry("--to", to, "--token", `${BIGTOKEN}:1`));
+assert.ok(r.tx, r.error);
+assert.ok(valid(r.tx), "box ids recomputed from exact amounts must match");
+assert.equal(r.tx.outputs.flatMap((o) => o.assets).filter((a) => a.tokenId === BIGTOKEN).map((a) => String(a.amount)).sort().join(), ["1", "9000000000000000000"].sort().join());
+
+// ---- new: word count by strength, clear error on bad strength
+assert.equal((await cli("new")).r.mnemonic.split(" ").length, 15);
+assert.equal((await cli("new", "--strength", "256")).r.mnemonic.split(" ").length, 24);
+for (const bad of ["64", "100", "abc"]) assert.match((await cli("new", "--strength", bad)).r.error, /--strength must be 128, 160, 192, 224 or 256/);
+
+// ---- testnet needs an explicit node
+bad = await new Promise((ok) => execFile(BIN, [...PRE, "balance", "3WxvLFyU1FHLCq1eEtanUZ666bTqQsX3NX4pfto2gQbpLPj7YC83"], { env: { ...process.env, ERGO_NETWORK: "testnet", ERGO_NODE_URL: "" } }, (_, o) => ok(JSON.parse(o))));
+assert.match(bad.error, /ERGO_NODE_URL/);
+
+node.close();
+console.log("ok");

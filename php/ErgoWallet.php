@@ -1,0 +1,105 @@
+<?php
+// Thin wrapper around ergo-wallet.mjs. Mnemonic goes via env (not argv) so it never shows in `ps`.
+final class ErgoWallet
+{
+    public function __construct(
+        private string $script,              // absolute path to ergo-wallet.mjs, or the compiled binary (dist/ergo-wallet)
+        private ?string $mnemonic = null,
+        private string $network = 'mainnet', // or 'testnet'
+        private string $node = 'node',
+    ) {}
+
+    /**
+     * '1.5' ERG -> '1500000000' nanoERG. String math (floats lose precision). $decimals = token decimals for tokens.
+     * Throws on more decimals than allowed instead of silently rounding.
+     */
+    public static function toNano(string|int $amount, int $decimals = 9): string
+    {
+        if (!preg_match('/^(\d+)(?:\.(\d+))?$/', (string)$amount, $m)) throw new InvalidArgumentException("invalid amount: $amount");
+        $frac = $m[2] ?? '';
+        if (strlen(rtrim($frac, '0')) > $decimals) throw new InvalidArgumentException("more than $decimals decimals: $amount");
+        return ltrim($m[1] . str_pad(substr($frac, 0, $decimals), $decimals, '0'), '0') ?: '0';
+    }
+
+    /** '1500000000' nanoERG -> '1.5' ERG. */
+    public static function fromNano(string|int $nano, int $decimals = 9): string
+    {
+        if (!preg_match('/^\d+$/', (string)$nano)) throw new InvalidArgumentException("invalid nano amount: $nano");
+        $s = str_pad(ltrim((string)$nano, '0'), $decimals + 1, '0', STR_PAD_LEFT);
+        $int = substr($s, 0, -$decimals ?: null);
+        $frac = rtrim($decimals ? substr($s, -$decimals) : '', '0');
+        return $frac === '' ? $int : "$int.$frac";
+    }
+
+    /**
+     * BLAKE2b-256 of raw bytes, as hex: the blake2b256() of ErgoScript. For hex input pass hex2bin($hex).
+     * e.g. blake2b256($secret . $choice), blake2b256(hex2bin($ergoTree)).
+     */
+    public static function blake2b256(string $bytes): string
+    {
+        if (!function_exists('sodium_crypto_generichash')) throw new RuntimeException('ext-sodium is required for blake2b256');
+        return bin2hex(sodium_crypto_generichash($bytes, '', 32)); // libsodium generichash = BLAKE2b, unkeyed, 32-byte output
+    }
+
+    public function newWallet(): array { return $this->run(['new']); }
+    public function addresses(int $index = 0, int $count = 1): array { return $this->run(['address', '--index', (string)$index, '--count', (string)$count])['addresses']; }
+    public function balance(string $address): array { return $this->run(['balance', $address]); }
+
+    /** ['status' => 'confirmed'|'pending'|'not_found', 'height' => .., 'confirmations' => ..] (height/confirmations only when confirmed) */
+    public function status(string $txId): array { return $this->run(['status', $txId]); }
+
+    /**
+     * Compile ErgoScript to ergoTree + P2S address.
+     * $consts: [name => 'int:123' | 'long:123' | 'pk:<address or pubkey hex>' | 'bytes:<hex>' | 'hex:<serialized constant>']
+     */
+    public function compile(string $script, array $consts = []): array
+    {
+        $args = ['compile', '--script', $script];
+        foreach ($consts as $name => $v) array_push($args, '--const', "$name=$v");
+        return $this->run($args);
+    }
+
+    /**
+     * $amount/$fee in nanoERG as numeric strings (1 ERG = 1000000000); null $amount with tokens = min box value.
+     * $tokens: [tokenId => amount (raw units, no decimals)]
+     * $boxes: box ids to spend (e.g. contract boxes); with $to = null they are swept back to own address.
+     * $regs: registers on the $to output (OUTPUTS(0)), e.g. ['R4' => 'bytes:<hex>'], same types as compile().
+     * $boxLast: put $boxes after the wallet's own inputs (for contracts reading INPUTS(INPUTS.size-1)); default first.
+     */
+    public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false): array
+    {
+        $args = ['send', '--index', (string)$index];
+        if ($to !== null) array_push($args, '--to', $to);
+        foreach ($boxes as $id) array_push($args, '--box', $id);
+        foreach ($regs as $r => $v) array_push($args, '--reg', "$r=$v");
+        if ($amount !== null) array_push($args, '--amount', $amount);
+        foreach ($tokens as $id => $n) array_push($args, '--token', "$id:$n");
+        if ($fee !== null) array_push($args, '--fee', $fee);
+        if ($dryRun) $args[] = '--dry-run';
+        if ($boxLast) $args[] = '--box-last';
+        return $this->run($args);
+    }
+
+    private function run(array $args): array
+    {
+        $env = getenv() + ['ERGO_NETWORK' => $this->network];
+        $env['ERGO_NETWORK'] = $this->network;
+        if ($this->mnemonic !== null) $env['ERGO_MNEMONIC'] = $this->mnemonic;
+
+        // array command = no shell, no injection
+        // compiled binary (no extension / .exe) runs directly; scripts run through the interpreter
+        $cmd = in_array(pathinfo($this->script, PATHINFO_EXTENSION), ['', 'exe'], true) ? [$this->script] : [$this->node, $this->script];
+        $proc = proc_open([...$cmd, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        if (!is_resource($proc)) throw new RuntimeException('cannot start node');
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]); fclose($pipes[2]);
+        $code = proc_close($proc);
+
+        // JSON_BIGINT_AS_STRING: nanoERG amounts can exceed PHP_INT_MAX for tokens
+        $data = json_decode($out, true, 512, JSON_BIGINT_AS_STRING);
+        if (!is_array($data)) throw new RuntimeException("ergo-wallet bad output (exit $code): $out $err");
+        if ($code !== 0 || isset($data['error'])) throw new RuntimeException($data['error'] ?? "exit $code");
+        return $data;
+    }
+}

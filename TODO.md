@@ -1,0 +1,31 @@
+# TODO
+
+Cập nhật: 2026-11-29
+
+## Nên làm
+
+- [ ] **Git**: `git init`, `.gitignore` (`node_modules`, `dist`, `.wallet-*`), commit đầu tiên. Hiện chưa có lịch sử thay đổi.
+- [ ] **Chạy thử bản Linux**: `dist/ergo-wallet-linux-x64` / `-linux-arm64` chưa từng chạy (Docker daemon tắt). Bật Docker hoặc copy lên server rồi `./ergo-wallet-linux-x64 status <txId>`.
+- [ ] **Node dự phòng**: `ERGO_NODE_URL` nhận nhiều URL, tự chuyển node khi lỗi. Hiện `sv1.erg.vn` chết thì CLI dừng. Node phải bật chỉ mục (`isExplorer=true`).
+- [ ] **Mnemonic trong app PHP**: mã hoá khi lưu DB (phía app, không thuộc CLI).
+
+## Tuỳ nhu cầu
+
+- [ ] **Ký contract OR/AND, multisig**: Fleet `Prover` chỉ ký một khoá đơn. Cần khi contract rút gọn thành nhiều key (vd. người thắng HeadsOrTails rút sau `gameEnd`, xem test F trong `test-headsortails.mjs`). Hướng: prover của sigmastate-js (đã có trong project), cần 10 block header thật từ node.
+- [ ] **Gửi token trên mainnet**: đã có test offline, chưa thử thật (ví test không có token).
+- [ ] **`status` = `not_found`** không phân biệt "chưa từng gửi" với "đã bị loại khỏi mempool".
+
+## Dọn dẹp
+
+- [ ] **Ví test mainnet** (`.wallet-mainnet-test.json`) còn ~0.0107 ERG (index 0 + index 1): rút về ví thật rồi xoá file.
+
+## Đã xong
+
+- [x] CLI Fleet SDK: `new`, `address`, `balance`, `status`, `compile`, `send` (ERG, token, `--box`, `--reg`, `--box-last`, `--dry-run`)
+- [x] Backend node `sv1.erg.vn` thay explorer: mempool-aware (gửi liên tiếp không chờ block, box chưa xác nhận dùng được), phân trang box
+- [x] Số > 2^53 (token amount) giữ nguyên khi parse JSON từ node
+- [x] PHP: `ErgoWallet` (wrapper, `toNano`/`fromNano`, `blake2b256`), `HeadsOrTails`
+- [x] Contract đã chạy trên mainnet: TimeLock, PinLock, HeadsOrTails (một ván đầy đủ), gửi nối tiếp qua mempool
+- [x] Test (không cần mạng): `test.mjs`, `php/test-ergowallet.php`, `test-headsortails.mjs` với `fake-node.mjs` (mempool + xác minh sigmastate)
+- [x] Build 1 file bằng Bun: `npm run build`, `npm run build:linux`, `npm run test:bin`
+- [x] `new` dùng CSPRNG (`crypto.getRandomValues`), tối thiểu 128 bit; `--strength` sai báo lỗi rõ ràng
