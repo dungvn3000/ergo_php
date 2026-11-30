@@ -211,6 +211,7 @@ $w = new ErgoWallet('/path/to/ergo-wallet.mjs', mnemonic: $mnemonic, network: 't
 
 $w->addresses(0, 1);                          // [['index'=>0,'address'=>'3W...']]
 $w->balance('3W...');                         // ['nanoErgs'=>..., 'tokens'=>[...]]
+ErgoWallet::isValidAddress('9h...');           // true/false, kiểm tra offline (checksum + mainnet); testnet: isValidAddress($a, 'testnet')
 $w->boxes('3W...');                           // [['boxId'=>..., 'value'=>..., 'assets'=>[...], ...], ...] box chưa tiêu
 $w->status($txId);                            // ['status'=>'confirmed'|'pending'|'not_found', 'height'=>..., 'confirmations'=>...]
 $tx = $w->send('3W...', '1000000000');        // ['txId'=>...]

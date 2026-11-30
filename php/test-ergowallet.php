@@ -40,6 +40,16 @@ foreach (['-1', '1.5', ''] as $bad) $throws(fn () => ErgoWallet::fromNano($bad),
 
 // ---- blake2b256: known vectors + same result as Fleet's blake2b256 (checked in node: pin bytes 0x1234)
 $eq(ErgoWallet::blake2b256(''), '0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8', 'blake2b256 empty');
+$main = '9f3ahQbB73sh7UE9S8pSKPhzw2rze7wBuM6vG4RdjdPUcooigPp';
+$eq(ErgoWallet::isValidAddress($main), true, 'valid mainnet P2PK');
+$eq(ErgoWallet::isValidAddress('NUtTcFoGpPj3UA4bVnbUr2n1N4rdfHhUfa6bktBatSX1ryJGzGKdvPXf11RXzocNwCKoZhXnfxzGB'), true, 'valid mainnet P2S');
+$eq(ErgoWallet::isValidAddress('3Ww8jHAyyZi5HPgWzeT7B6uVytFJMLTZnyKBsXbwVPgmyv1ZeBN3', 'testnet'), true, 'valid testnet');
+$eq(ErgoWallet::isValidAddress('3Ww8jHAyyZi5HPgWzeT7B6uVytFJMLTZnyKBsXbwVPgmyv1ZeBN3'), false, 'testnet address on mainnet');
+$eq(ErgoWallet::isValidAddress($main, 'testnet'), false, 'mainnet address on testnet');
+$eq(ErgoWallet::isValidAddress(substr($main, 0, -1) . 'q'), false, 'bad checksum');
+$eq(ErgoWallet::isValidAddress('9f3ahQbB73sh7UE9S8pSKPhzw2rze7wBuM6vG4RdjdPUcooigP0'), false, 'non-base58 char');
+$eq(ErgoWallet::isValidAddress(''), false, 'empty');
+$eq(ErgoWallet::isValidAddress('9f'), false, 'too short');
 $eq(ErgoWallet::blake2b256('abc'), 'bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319', 'blake2b256 abc');
 $eq(ErgoWallet::blake2b256(hex2bin('1234')), '35826d51e070a6d9ac7e69df455191dc02f66678879a12511f5a91d8befacb11', 'blake2b256 = Fleet');
 

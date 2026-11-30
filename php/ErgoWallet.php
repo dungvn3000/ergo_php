@@ -42,6 +42,27 @@ final class ErgoWallet
         return bin2hex(sodium_crypto_generichash($bytes, '', 32)); // libsodium generichash = BLAKE2b, unkeyed, 32-byte output
     }
 
+    /**
+     * Offline Ergo address check: base58, known type (P2PK/P2SH/P2S), $network prefix, blake2b checksum. No CLI call.
+     */
+    public static function isValidAddress(string $address, string $network = 'mainnet'): bool
+    {
+        $alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+        if ($address === '' || strspn($address, $alphabet) !== strlen($address)) return false;
+        // base58 -> bytes, little-endian byte array (no bcmath/gmp needed)
+        $bytes = [];
+        foreach (str_split($address) as $ch) {
+            $carry = strpos($alphabet, $ch);
+            foreach ($bytes as $i => $b) { $carry += $b * 58; $bytes[$i] = $carry & 0xff; $carry >>= 8; }
+            for (; $carry; $carry >>= 8) $bytes[] = $carry & 0xff;
+        }
+        $bin = str_repeat("\0", strspn($address, '1')) . pack('C*', ...array_reverse($bytes));
+        if (strlen($bin) < 6) return false;
+        $head = ord($bin[0]);
+        if (($head & 0xf0) !== ($network === 'testnet' ? 0x10 : 0x00) || !in_array($head & 0x0f, [1, 2, 3], true)) return false;
+        return substr(hex2bin(self::blake2b256(substr($bin, 0, -4))), 0, 4) === substr($bin, -4);
+    }
+
     /** Generate a fresh mnemonic and switch this wallet to it (replaces any current one). Save ->mnemonic() somewhere safe.
      *  $words: 12, 15, 18, 21 or 24. */
     public function newWallet(int $words = 15): static
