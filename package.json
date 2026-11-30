@@ -1,7 +1,7 @@
 {
   "name": "ergo_wallet_cli",
   "version": "1.0.0",
-  "description": "",
+  "description": "Ergo wallet CLI (Fleet SDK) with a PHP wrapper: create wallets, send ERG/tokens, compile and spend ErgoScript contracts. Single-binary build, mnemonic via env.",
   "main": "index.js",
   "scripts": {
     "test": "node test.mjs && php php/test-ergowallet.php && node test-headsortails.mjs",
