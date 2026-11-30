@@ -78,6 +78,10 @@ Once signed the order is fixed (boxId is derived from txId + position). Contract
 This order comes from Fleet and may change after upgrading Fleet and rebuilding the binary, so to get the contract box use `toBoxId` (found by ergoTree), not `outputBoxIds[0]`.
 
 ```bash
+# Several --index (addresses of the same mnemonic): boxes of all of them can be spent in one tx, each input signed
+# with its own key. Change goes to the first --index. With --all: sweep all those addresses into --to.
+ERGO_MNEMONIC="..." node ergo-wallet.mjs send --index 0 --index 1 --to 9h... --amount 1000000000
+
 # Send everything: all boxes of the address (ERG minus fee + all tokens) to --to. Not combinable with --amount/--token/--box/--reg.
 ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to 9h... --all [--fee 1100000] [--index 0] [--dry-run]
 # amount = total ERG moved to --to
@@ -218,6 +222,8 @@ $tx = $w->send('3W...', '1000000000');        // ['txId'=>...]
 $w->send('3W...', null, tokens: ['03faf2...' => '100']);   // tokens only
 $w->send('3W...', '1000000000', dryRun: true);
 $w->sendAll('3W...');                         // all ERG (minus fee) + all tokens of address index 0
+$w->send('3W...', '1000000000', index: [0, 1]); // spend boxes of index 0 and 1 (same mnemonic), change to index 0
+$w->sendAll('3W...', index: [0, 1, 2]);       // sweep several addresses into one
 
 // Time-lock contract
 $c = $w->compile('ownerPK && HEIGHT > deadline', ['ownerPK' => 'pk:3W...', 'deadline' => 'int:1500000']);
@@ -250,6 +256,6 @@ so numbers larger than `PHP_INT_MAX` come back as strings.
 
 ## Current limitations
 
-- `send` only uses boxes of one address (per `--index`).
+- `send` only spends boxes of one mnemonic (one or more `--index`); combining wallets of different mnemonics needs multi-party signing.
 - Single-key signing: contracts that reduce to OR/AND of several keys (multisig, HeadsOrTails after `gameEnd`) can't be signed yet.
 - `status` = `not_found` doesn't distinguish "never sent" from "dropped from the mempool".

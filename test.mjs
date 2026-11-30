@@ -10,7 +10,8 @@ import { startFakeNode } from "./fake-node.mjs";
 const [BIN, ...PRE] = process.env.ERGO_CLI ? [process.env.ERGO_CLI] : ["node", "ergo-wallet.mjs"];
 
 const mnemonic = generateMnemonic(160);
-const key = ErgoHDKey.fromMnemonicSync(mnemonic, { passphrase: "" }).deriveChild(0);
+const root = ErgoHDKey.fromMnemonicSync(mnemonic, { passphrase: "" });
+const key = root.deriveChild(0);
 const me = key.address.encode();
 const to = "9hY16vzHmmfyVBwKeFGHvb2bMFsG94A1u7To1QWtUokACyFVENQ";
 const TOKEN = "c".repeat(64);
@@ -62,6 +63,19 @@ assert.equal(r.amount, 10_000_000_000 - 1_100_000);
 assert.equal(tokenSum(r.tx.outputs.find((o) => o.boxId === r.toBoxId)), 500n);
 assert.match((await dry("--all")).r.error, /--all needs --to/);
 assert.match((await dry("--to", to, "--all", "--amount", "1")).r.error, /--all needs --to/);
+
+// several --index (same mnemonic): boxes of both addresses spent in one tx, each signed with its own key
+const box1 = node.fund(root.deriveChild(1).address.ergoTree, 1_000_000_000);
+({ r } = await dry("--index", "0", "--index", "1", "--to", to, "--amount", "10500000000"));
+assert.deepEqual(r.tx.inputs.map((i) => i.boxId).sort(), [wallet.boxId, box1.boxId].sort(), "boxes of index 0 and 1");
+assert.ok(valid(r.tx), "both inputs verify");
+assert.equal(r.from, me, "change goes to the first index");
+({ r } = await dry("--index", "0", "--index", "1", "--to", to, "--all"));
+assert.equal(r.amount, 11_000_000_000 - 1_100_000, "--all sweeps every index");
+({ r } = await dry("--to", to, "--amount", "1000000000"));
+assert.ok(!r.tx.inputs.some((i) => i.boxId === box1.boxId), "default index 0 only");
+assert.match((await dry("--index", "x", "--to", to, "--amount", "1")).r.error, /invalid --index/);
+assert.match((await cli("address", "--index", "0", "--index", "1")).r.error, /one --index/);
 
 let bad = await dry("--to", to, "--token", `${TOKEN}:501`);
 assert.equal(bad.code, 1);

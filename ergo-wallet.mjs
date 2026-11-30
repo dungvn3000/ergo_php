@@ -122,7 +122,8 @@ const commands = {
 
   address(o) {
     const root = rootKey();
-    const from = Number(o.index ?? 0), count = Number(o.count ?? 1);
+    if (o.index?.length > 1) throw new Error("address takes one --index (use --count)");
+    const from = Number(o.index?.[0] ?? 0), count = Number(o.count ?? 1);
     return { addresses: Array.from({ length: count }, (_, i) => ({ index: from + i, address: addr(root.deriveChild(from + i)) })) };
   },
 
@@ -169,15 +170,18 @@ const commands = {
     if (regs.length && !to) throw new Error("--reg needs --to (registers go on the --to output)");
     const amount = !to || all ? undefined : o.amount === undefined && tokens.length ? SAFE_MIN_BOX_VALUE : nano(o.amount, "amount");
     const fee = o.fee ? nano(o.fee, "fee") : RECOMMENDED_MIN_FEE_VALUE;
-    const key = rootKey().deriveChild(Number(o.index ?? 0));
-    const from = addr(key);
+    // --index repeatable: boxes of all those addresses (same mnemonic) can be spent; change goes to the first
+    const indexes = [...new Set(o.index ?? ["0"])].map((i) => (/^\d+$/.test(i) ? Number(i) : fail(`invalid --index: ${i}`)));
+    const root = rootKey();
+    const keys = indexes.map((i) => root.deriveChild(i));
+    const from = addr(keys[0]);
 
-    const [items, info, ...picked] = await Promise.all([unspentBoxes(from), api(`/info`), ...boxIds.map(pickBox)]);
+    const [info, picked, ...owned] = await Promise.all([api(`/info`), Promise.all(boxIds.map(pickBox)), ...keys.map((k) => unspentBoxes(addr(k)))]);
     // own boxes cover the rest (fee, shortfall)
-    const inputs = [...picked, ...items.filter((b) => !boxIds.includes(b.boxId))].map(toBox);
-    if (!inputs.length) throw new Error(`no unspent boxes for ${from}`);
+    const inputs = [...picked, ...owned.flat().filter((b) => !boxIds.includes(b.boxId))].map(toBox);
+    if (!inputs.length) throw new Error(`no unspent boxes for ${keys.map(addr).join(", ")}`);
 
-    // Prover signs every input with this one key: works for P2PK and contracts that reduce to this key's signature (e.g. `pk && HEIGHT > deadline` after the deadline); node rejects otherwise.
+    // Prover picks, per input, the key whose pubkey is in its ergoTree: works for P2PK and contracts that reduce to this key's signature (e.g. `pk && HEIGHT > deadline` after the deadline); node rejects otherwise.
     const builder = new TransactionBuilder(info.fullHeight).from(inputs, { ensureInclusion: all }).sendChangeTo(all ? to : from).payFee(fee);
     // --to output is always OUTPUTS(0): contracts like PinLock check OUTPUTS(0).R4
     if (to && !all) builder.to(new OutputBuilder(amount, to).addTokens(tokens).setAdditionalRegisters(Object.fromEntries(regs)));
@@ -185,7 +189,7 @@ const commands = {
     const unsigned = builder.build().toEIP12Object();
     // picked boxes come first (contracts often check INPUTS(0)); --box-last puts them last for contracts reading INPUTS(INPUTS.size-1)
     if (o["box-last"]) unsigned.inputs.sort((a, b) => boxIds.includes(a.boxId) - boxIds.includes(b.boxId));
-    const signed = new Prover().signTransaction(unsigned, [key]);
+    const signed = new Prover().signTransaction(unsigned, keys);
 
     // toBoxId = the --to output, found by its ergoTree rather than trusting Fleet's output order (first match: change to the same address comes later); null on a sweep
     const toTree = to && ErgoAddress.fromBase58(to).ergoTree;
@@ -201,7 +205,7 @@ const commands = {
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { index: { type: "string" }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" } },
+    options: { index: { type: "string", multiple: true }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" } },
   });
   const [cmd, ...rest] = positionals;
   if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|boxes|status|compile|send> [options]`);

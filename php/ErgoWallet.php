@@ -101,18 +101,18 @@ final class ErgoWallet
      * $regs: registers on the $to output (OUTPUTS(0)), e.g. ['R4' => 'bytes:<hex>'], same types as compile().
      * $boxLast: put $boxes after the wallet's own inputs (for contracts reading INPUTS(INPUTS.size-1)); default first.
      */
-    /** Send everything (all ERG minus fee + all tokens) of address $index to $to. */
-    public function sendAll(string $to, ?string $fee = null, int $index = 0, bool $dryRun = false): array
+    /** Send everything (all ERG minus fee + all tokens) of address $index (or several: [0, 1]) to $to. */
+    public function sendAll(string $to, ?string $fee = null, int|array $index = 0, bool $dryRun = false): array
     {
-        $args = ['send', '--index', (string)$index, '--to', $to, '--all'];
+        $args = ['send', ...self::indexArgs($index), '--to', $to, '--all'];
         if ($fee !== null) array_push($args, '--fee', $fee);
         if ($dryRun) $args[] = '--dry-run';
         return $this->run($args);
     }
 
-    public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false): array
+    public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int|array $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false): array
     {
-        $args = ['send', '--index', (string)$index];
+        $args = ['send', ...self::indexArgs($index)];
         if ($to !== null) array_push($args, '--to', $to);
         foreach ($boxes as $id) array_push($args, '--box', $id);
         foreach ($regs as $r => $v) array_push($args, '--reg', "$r=$v");
@@ -122,6 +122,14 @@ final class ErgoWallet
         if ($dryRun) $args[] = '--dry-run';
         if ($boxLast) $args[] = '--box-last';
         return $this->run($args);
+    }
+
+    /** $index: one address index, or several of the same mnemonic ([0, 1]): their boxes are all spendable, change goes to the first. */
+    private static function indexArgs(int|array $index): array
+    {
+        $args = [];
+        foreach ((array)$index as $i) array_push($args, '--index', (string)$i);
+        return $args;
     }
 
     private function run(array $args): array
