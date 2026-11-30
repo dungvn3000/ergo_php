@@ -66,8 +66,11 @@ $eq(json_encode($fake()->addresses(2, 5)), json_encode([['index' => 0, 'address'
 // newWallet: generates a mnemonic and switches this wallet to it
 $w = $fake('old words');
 $eq($w->newWallet(), $w, 'newWallet returns same wallet');
-$eq($w->mnemonic(), 'fresh words', 'newWallet sets mnemonic');
-$eq($w->balance('9a')['mnemonic'], 'fresh words', 'new mnemonic used for later calls');
+$eq($w->mnemonic(), 'new --strength 160', 'newWallet sets mnemonic');
+$eq($w->balance('9a')['mnemonic'], 'new --strength 160', 'new mnemonic used for later calls');
+$eq($w->newWallet(24)->mnemonic(), 'new --strength 256', 'newWallet 24 words = 256 bits');
+$eq($w->newWallet(12)->mnemonic(), 'new --strength 128', 'newWallet 12 words = 128 bits');
+$throws(fn () => $w->newWallet(13), 'bad word count', InvalidArgumentException::class, 'words must be');
 
 // no shell: metacharacters arrive as one literal argument
 $evil = 'x"; touch /tmp/pwned_ergo; echo "$(id) `id` \\ \'';

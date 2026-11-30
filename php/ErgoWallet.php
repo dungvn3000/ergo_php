@@ -41,10 +41,19 @@ final class ErgoWallet
         return bin2hex(sodium_crypto_generichash($bytes, '', 32)); // libsodium generichash = BLAKE2b, unkeyed, 32-byte output
     }
 
-    /** Generate a fresh mnemonic and switch this wallet to it (replaces any current one). Save ->mnemonic() somewhere safe. */
-    public function newWallet(): static { $this->mnemonic = $this->run(['new'])['mnemonic']; return $this; }
+    /** Generate a fresh mnemonic and switch this wallet to it (replaces any current one). Save ->mnemonic() somewhere safe.
+     *  $words: 12, 15, 18, 21 or 24. */
+    public function newWallet(int $words = 15): static
+    {
+        if (!in_array($words, [12, 15, 18, 21, 24], true)) throw new InvalidArgumentException("words must be 12, 15, 18, 21 or 24, got: $words");
+        $this->mnemonic = $this->run(['new', '--strength', (string)($words / 3 * 32)])['mnemonic']; // CLI takes entropy bits
+        return $this;
+    }
+
     public function mnemonic(): ?string { return $this->mnemonic; }
+    
     public function addresses(int $index = 0, int $count = 1): array { return $this->run(['address', '--index', (string)$index, '--count', (string)$count])['addresses']; }
+    
     public function balance(string $address): array { return $this->run(['balance', $address]); }
 
     /** ['status' => 'confirmed'|'pending'|'not_found', 'height' => .., 'confirmations' => ..] (height/confirmations only when confirmed) */

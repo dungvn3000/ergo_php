@@ -191,7 +191,7 @@ $w = new ErgoWallet('/path/to/ergo-wallet.mjs', mnemonic: $mnemonic, network: 't
 
 // Ví mới: sinh mnemonic và gán vào chính $w (ghi đè mnemonic cũ nếu có). Nhớ lưu $w->mnemonic().
 // $w = new ErgoWallet('/path/to/ergo-wallet.mjs', network: 'testnet');
-// $w->newWallet();
+// $w->newWallet();                         // 15 chữ; newWallet(12|18|21|24) cho số chữ khác
 // $w->mnemonic();                            // '15 từ ...'
 
 $w->addresses(0, 1);                          // [['index'=>0,'address'=>'3W...']]
