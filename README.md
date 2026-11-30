@@ -65,9 +65,15 @@ node ergo-wallet.mjs status <txId>
 
 # Gửi ERG từ địa chỉ index 0. --fee mặc định 1100000 (0.0011 ERG)
 ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to 9h... --amount 1000000000 [--fee 1100000] [--index 0] [--dry-run]
-# {"from":"9h...","to":"9h...","amount":1000000000,"tokens":[],"boxes":[],"fee":1100000,"outputBoxIds":["...","...","..."],"txId":"..."}
-# outputBoxIds[0] là output --to (dùng để theo dõi box contract vừa tạo)
+# {"from":"9h...","to":"9h...","amount":1000000000,"tokens":[],"boxes":[],"fee":1100000,"toBoxId":"...","outputBoxIds":["...","...","..."],"txId":"..."}
+# toBoxId là output --to (dùng để theo dõi box contract vừa tạo); null khi sweep (không có --to)
+```
 
+**Thứ tự output** (Fleet SDK 0.12): `[0]` output `--to` → `[1]` phí → `[2..]` tiền thừa về ví gửi (không có nếu vừa khít).
+Đã ký thì thứ tự cố định (boxId tính từ txId + vị trí). Contract kiểu `OUTPUTS(0)` dựa vào việc `--to` luôn ở `[0]`.
+Thứ tự này là của Fleet, có thể đổi khi nâng Fleet và build lại binary, nên muốn lấy box contract thì dùng `toBoxId` (tìm theo ergoTree), đừng dùng `outputBoxIds[0]`.
+
+```bash
 # Gửi token: --token <tokenId>:<số lượng>, lặp lại được nhiều lần.
 # Không có --amount thì box nhận kèm 1000000 nanoERG (mức tối thiểu một box phải có).
 ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to 9h... --token 03faf2...:100 --token 0cd8c9...:5
@@ -167,7 +173,7 @@ tiêu thì chỉ còn đòi chữ ký của key đó, ví dụ `ownerPK && HEIGH
 CLI **không** chạy script để kiểm tra điều kiện: ký sớm hoặc dùng contract cần multisig / `getVar`
 thì tx vẫn được tạo nhưng node sẽ từ chối.
 
-`boxId` của box contract là `outputBoxIds[0]` mà lệnh `send` deposit trả về.
+`boxId` của box contract là `toBoxId` mà lệnh `send` deposit trả về.
 
 Thứ tự input: mặc định box `--box` đứng **đầu** (nhiều contract kiểm tra `INPUTS(0)`).
 Contract đọc `INPUTS(INPUTS.size-1)` (như HeadsOrTails) thì thêm `--box-last` để box đó đứng **cuối**
@@ -205,12 +211,12 @@ $w->send('3W...', '1000000000', dryRun: true);
 // Contract time-lock
 $c = $w->compile('ownerPK && HEIGHT > deadline', ['ownerPK' => 'pk:3W...', 'deadline' => 'int:1500000']);
 $dep = $w->send($c['address'], '10000000');   // deposit
-$boxId = $dep['outputBoxIds'][0];             // box nằm trong contract, lưu lại để withdraw
+$boxId = $dep['toBoxId'];                     // box nằm trong contract, lưu lại để withdraw
 $w->send(null, null, boxes: [$boxId]);        // withdraw về ví mình (sau khi HEIGHT > deadline)
 
 // Contract PinLock
 $hash = ErgoWallet::blake2b256(hex2bin($pin));
-$boxId = $w->send($pinLockAddress, '3000000', regs: ['R4' => "bytes:$hash"])['outputBoxIds'][0];  // deposit
+$boxId = $w->send($pinLockAddress, '3000000', regs: ['R4' => "bytes:$hash"])['toBoxId'];  // deposit
 $w->send($myAddress, '1900000', boxes: [$boxId], regs: ['R4' => "bytes:$pin"]);           // withdraw
 ```
 

@@ -45,6 +45,7 @@ checkTx(r);
 assert.equal(r.tx.outputs[0].value, 1000000000);
 assert.match(out, /"value":\d+/, "values must be JSON numbers");
 assert.equal(r.outputBoxIds[0], r.tx.outputs[0].boxId);
+assert.equal(r.toBoxId, r.tx.outputs[0].boxId, "toBoxId is the --to output");
 
 ({ r } = await dry("--to", to, "--token", `${TOKEN}:120`)); // token only: recipient gets 120 tokens + min box value
 checkTx(r);

@@ -178,8 +178,10 @@ const commands = {
     if (o["box-last"]) unsigned.inputs.sort((a, b) => boxIds.includes(a.boxId) - boxIds.includes(b.boxId));
     const signed = new Prover().signTransaction(unsigned, [key]);
 
-    // outputBoxIds[0] is the --to output: lets callers track a contract box right away
-    const result = { from, to: to ?? from, amount, tokens, boxes: boxIds, fee, outputBoxIds: signed.outputs.map((b) => b.boxId) };
+    // toBoxId = the --to output, found by its ergoTree rather than trusting Fleet's output order (first match: change to the same address comes later); null on a sweep
+    const toTree = to && ErgoAddress.fromBase58(to).ergoTree;
+    const toBoxId = to ? signed.outputs.find((b) => b.ergoTree === toTree).boxId : null;
+    const result = { from, to: to ?? from, amount, tokens, boxes: boxIds, fee, toBoxId, outputBoxIds: signed.outputs.map((b) => b.boxId) };
     if (o["dry-run"]) return { ...result, txId: signed.id, tx: signed };
     const res = await api(`/transactions`, { body: toJson(signed) }); // node answers with the tx id as a JSON string
     return { ...result, txId: typeof res === "string" ? res : signed.id };
