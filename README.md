@@ -74,6 +74,10 @@ ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to 9h... --amount 1000000000 [--
 Thứ tự này là của Fleet, có thể đổi khi nâng Fleet và build lại binary, nên muốn lấy box contract thì dùng `toBoxId` (tìm theo ergoTree), đừng dùng `outputBoxIds[0]`.
 
 ```bash
+# Gửi hết: mọi box của địa chỉ (ERG trừ phí + toàn bộ token) sang --to. Không kèm --amount/--token/--box/--reg.
+ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to 9h... --all [--fee 1100000] [--index 0] [--dry-run]
+# amount = tổng ERG đã chuyển tới --to
+
 # Gửi token: --token <tokenId>:<số lượng>, lặp lại được nhiều lần.
 # Không có --amount thì box nhận kèm 1000000 nanoERG (mức tối thiểu một box phải có).
 ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to 9h... --token 03faf2...:100 --token 0cd8c9...:5
@@ -207,6 +211,7 @@ $w->status($txId);                            // ['status'=>'confirmed'|'pending
 $tx = $w->send('3W...', '1000000000');        // ['txId'=>...]
 $w->send('3W...', null, tokens: ['03faf2...' => '100']);   // chỉ gửi token
 $w->send('3W...', '1000000000', dryRun: true);
+$w->sendAll('3W...');                         // gửi hết ERG (trừ phí) + mọi token của địa chỉ index 0
 
 // Contract time-lock
 $c = $w->compile('ownerPK && HEIGHT > deadline', ['ownerPK' => 'pk:3W...', 'deadline' => 'int:1500000']);

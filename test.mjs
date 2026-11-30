@@ -52,6 +52,17 @@ checkTx(r);
 assert.equal(r.tx.outputs[0].value, 1000000);
 assert.equal(tokenSum(r.tx.outputs[0]), 120n);
 
+// --all: every own box in, everything but the fee (ERG + all tokens) to --to
+({ r } = await dry("--to", to, "--all"));
+checkTx(r);
+assert.deepEqual(r.tx.inputs.map((i) => i.boxId), [wallet.boxId], "all own boxes are inputs");
+const toTree = r.tx.outputs.find((o) => o.boxId === r.toBoxId).ergoTree;
+assert.equal(r.tx.outputs.filter((o) => o.ergoTree !== toTree).length, 1, "only --to boxes + one fee box (no change to me)");
+assert.equal(r.amount, 10_000_000_000 - 1_100_000);
+assert.equal(tokenSum(r.tx.outputs.find((o) => o.boxId === r.toBoxId)), 500n);
+assert.match((await dry("--all")).r.error, /--all needs --to/);
+assert.match((await dry("--to", to, "--all", "--amount", "1")).r.error, /--all needs --to/);
+
 let bad = await dry("--to", to, "--token", `${TOKEN}:501`);
 assert.equal(bad.code, 1);
 assert.match(bad.r.error, /Insufficient/);

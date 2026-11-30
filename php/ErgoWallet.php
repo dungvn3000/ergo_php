@@ -78,6 +78,15 @@ final class ErgoWallet
      * $regs: registers on the $to output (OUTPUTS(0)), e.g. ['R4' => 'bytes:<hex>'], same types as compile().
      * $boxLast: put $boxes after the wallet's own inputs (for contracts reading INPUTS(INPUTS.size-1)); default first.
      */
+    /** Send everything (all ERG minus fee + all tokens) of address $index to $to. */
+    public function sendAll(string $to, ?string $fee = null, int $index = 0, bool $dryRun = false): array
+    {
+        $args = ['send', '--index', (string)$index, '--to', $to, '--all'];
+        if ($fee !== null) array_push($args, '--fee', $fee);
+        if ($dryRun) $args[] = '--dry-run';
+        return $this->run($args);
+    }
+
     public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false): array
     {
         $args = ['send', '--index', (string)$index];

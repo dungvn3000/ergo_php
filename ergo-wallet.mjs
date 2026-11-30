@@ -152,13 +152,16 @@ const commands = {
 
   async send(o) {
     const boxIds = (o.box ?? []).map((id) => (isHex(id, 32) ? id.toLowerCase() : fail(`invalid --box id: ${id}`)));
+    // --all: every own box goes in, everything minus fee (all ERG + all tokens) goes to --to as change
+    const all = !!o.all;
+    if (all && (o.to === undefined || o.amount !== undefined || o.token || o.box || o.reg)) throw new Error("--all needs --to and takes no --amount/--token/--box/--reg");
     // --box without --to: sweep those boxes to own address (e.g. withdraw from a contract)
     const to = o.to === undefined && boxIds.length ? undefined : checkAddress(o.to ?? "");
     const tokens = (o.token ?? []).map(parseToken);
     // token-only send: box still must carry min ERG
     const regs = (o.reg ?? []).map((c) => (/^R[4-9]=/.test(c) ? parseConst(c) : fail(`--reg must be R4..R9=<type>:<value>, got: ${c}`)));
     if (regs.length && !to) throw new Error("--reg needs --to (registers go on the --to output)");
-    const amount = !to ? undefined : o.amount === undefined && tokens.length ? SAFE_MIN_BOX_VALUE : nano(o.amount, "amount");
+    const amount = !to || all ? undefined : o.amount === undefined && tokens.length ? SAFE_MIN_BOX_VALUE : nano(o.amount, "amount");
     const fee = o.fee ? nano(o.fee, "fee") : RECOMMENDED_MIN_FEE_VALUE;
     const key = rootKey().deriveChild(Number(o.index ?? 0));
     const from = addr(key);
@@ -169,9 +172,9 @@ const commands = {
     if (!inputs.length) throw new Error(`no unspent boxes for ${from}`);
 
     // Prover signs every input with this one key: works for P2PK and contracts that reduce to this key's signature (e.g. `pk && HEIGHT > deadline` after the deadline); node rejects otherwise.
-    const builder = new TransactionBuilder(info.fullHeight).from(inputs).sendChangeTo(from).payFee(fee);
+    const builder = new TransactionBuilder(info.fullHeight).from(inputs, { ensureInclusion: all }).sendChangeTo(all ? to : from).payFee(fee);
     // --to output is always OUTPUTS(0): contracts like PinLock check OUTPUTS(0).R4
-    if (to) builder.to(new OutputBuilder(amount, to).addTokens(tokens).setAdditionalRegisters(Object.fromEntries(regs)));
+    if (to && !all) builder.to(new OutputBuilder(amount, to).addTokens(tokens).setAdditionalRegisters(Object.fromEntries(regs)));
     if (boxIds.length) builder.configureSelector((s) => s.ensureInclusion(boxIds));
     const unsigned = builder.build().toEIP12Object();
     // picked boxes come first (contracts often check INPUTS(0)); --box-last puts them last for contracts reading INPUTS(INPUTS.size-1)
@@ -181,7 +184,8 @@ const commands = {
     // toBoxId = the --to output, found by its ergoTree rather than trusting Fleet's output order (first match: change to the same address comes later); null on a sweep
     const toTree = to && ErgoAddress.fromBase58(to).ergoTree;
     const toBoxId = to ? signed.outputs.find((b) => b.ergoTree === toTree).boxId : null;
-    const result = { from, to: to ?? from, amount, tokens, boxes: boxIds, fee, toBoxId, outputBoxIds: signed.outputs.map((b) => b.boxId) };
+    const sent = all ? signed.outputs.filter((b) => b.ergoTree === toTree).reduce((s, b) => s + BigInt(b.value), 0n) : amount;
+    const result = { from, to: to ?? from, amount: sent, tokens, boxes: boxIds, fee, toBoxId, outputBoxIds: signed.outputs.map((b) => b.boxId) };
     if (o["dry-run"]) return { ...result, txId: signed.id, tx: signed };
     const res = await api(`/transactions`, { body: toJson(signed) }); // node answers with the tx id as a JSON string
     return { ...result, txId: typeof res === "string" ? res : signed.id };
@@ -191,7 +195,7 @@ const commands = {
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { index: { type: "string" }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" } },
+    options: { index: { type: "string" }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" } },
   });
   const [cmd, ...rest] = positionals;
   if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|status|compile|send> [options]`);

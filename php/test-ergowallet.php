@@ -53,6 +53,7 @@ $r = $fake()->send('9to', '1000', ['tid' => '5'], '2000', 3, true, ['box1', 'box
 $eq(json_encode($r['args']), json_encode(['send', '--index', '3', '--to', '9to', '--box', 'box1', '--box', 'box2',
     '--reg', 'R4=bytes:ab', '--reg', 'R5=int:7', '--amount', '1000', '--token', 'tid:5', '--fee', '2000', '--dry-run', '--box-last']), 'send args');
 // send: optional parts left out (sweep)
+$eq(json_encode($fake()->sendAll('9to', '2000', 1, true)['args']), json_encode(['send', '--index', '1', '--to', '9to', '--all', '--fee', '2000', '--dry-run']), 'sendAll args');
 $r = $fake()->send(null, null, boxes: ['b']);
 $eq(json_encode($r['args']), json_encode(['send', '--index', '0', '--box', 'b']), 'send sweep args');
 
