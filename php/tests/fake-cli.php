@@ -4,6 +4,7 @@ $mode = getenv('FAKE') ?: 'echo';
 if ($mode === 'error') { echo json_encode(['error' => 'boom']), "\n"; exit(1); }
 if ($mode === 'garbage') { echo "not json\n"; exit(0); }
 if ($mode === 'exit2') { echo json_encode(['ok' => true]), "\n"; exit(2); }
+if (($argv[1] ?? '') === 'new') { echo json_encode(['mnemonic' => 'fresh words', 'address' => '9new']), "\n"; exit(0); }
 if ($mode === 'bigint') { echo '{"nanoErgs":92233720368547758071}', "\n"; exit(0); }
 echo json_encode([
     'args' => array_slice($argv, 1),

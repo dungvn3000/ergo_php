@@ -41,7 +41,9 @@ final class ErgoWallet
         return bin2hex(sodium_crypto_generichash($bytes, '', 32)); // libsodium generichash = BLAKE2b, unkeyed, 32-byte output
     }
 
-    public function newWallet(): array { return $this->run(['new']); }
+    /** Generate a fresh mnemonic and switch this wallet to it (replaces any current one). Save ->mnemonic() somewhere safe. */
+    public function newWallet(): static { $this->mnemonic = $this->run(['new'])['mnemonic']; return $this; }
+    public function mnemonic(): ?string { return $this->mnemonic; }
     public function addresses(int $index = 0, int $count = 1): array { return $this->run(['address', '--index', (string)$index, '--count', (string)$count])['addresses']; }
     public function balance(string $address): array { return $this->run(['balance', $address]); }
 

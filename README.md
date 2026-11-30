@@ -189,6 +189,11 @@ require 'php/ErgoWallet.php';
 
 $w = new ErgoWallet('/path/to/ergo-wallet.mjs', mnemonic: $mnemonic, network: 'testnet');
 
+// Ví mới: sinh mnemonic và gán vào chính $w (ghi đè mnemonic cũ nếu có). Nhớ lưu $w->mnemonic().
+// $w = new ErgoWallet('/path/to/ergo-wallet.mjs', network: 'testnet');
+// $w->newWallet();
+// $w->mnemonic();                            // '15 từ ...'
+
 $w->addresses(0, 1);                          // [['index'=>0,'address'=>'3W...']]
 $w->balance('3W...');                         // ['nanoErgs'=>..., 'tokens'=>[...]]
 $w->status($txId);                            // ['status'=>'confirmed'|'pending'|'not_found', 'height'=>..., 'confirmations'=>...]

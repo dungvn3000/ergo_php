@@ -63,6 +63,12 @@ $eq(json_encode($fake()->balance('9a')['args']), json_encode(['balance', '9a']),
 $eq(json_encode($fake()->status('abc')['args']), json_encode(['status', 'abc']), 'status args');
 $eq(json_encode($fake()->addresses(2, 5)), json_encode([['index' => 0, 'address' => '9fake']]), 'addresses unwraps');
 
+// newWallet: generates a mnemonic and switches this wallet to it
+$w = $fake('old words');
+$eq($w->newWallet(), $w, 'newWallet returns same wallet');
+$eq($w->mnemonic(), 'fresh words', 'newWallet sets mnemonic');
+$eq($w->balance('9a')['mnemonic'], 'fresh words', 'new mnemonic used for later calls');
+
 // no shell: metacharacters arrive as one literal argument
 $evil = 'x"; touch /tmp/pwned_ergo; echo "$(id) `id` \\ \'';
 $eq($fake()->balance($evil)['args'][1], $evil, 'shell metacharacters passed literally');
