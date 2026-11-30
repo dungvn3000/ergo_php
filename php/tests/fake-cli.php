@@ -10,5 +10,6 @@ echo json_encode([
     'args' => array_slice($argv, 1),
     'network' => getenv('ERGO_NETWORK'),
     'mnemonic' => getenv('ERGO_MNEMONIC'),
+    'nodeUrl' => getenv('ERGO_NODE_URL'),
     'addresses' => [['index' => 0, 'address' => '9fake']],
 ]), "\n";

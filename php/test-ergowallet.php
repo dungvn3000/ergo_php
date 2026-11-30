@@ -85,6 +85,7 @@ $eq($fake(network: 'testnet')->balance('9a')['network'], 'testnet', 'testnet net
 putenv('ERGO_NETWORK=testnet'); // parent env must not override the constructor choice
 $eq($fake()->balance('9a')['network'], 'mainnet', 'constructor network wins over parent env');
 putenv('ERGO_NETWORK');
+$eq((new ErgoWallet(__DIR__ . '/tests/fake-cli.php', node: PHP_BINARY, nodeUrl: 'http://n:9053'))->balance('9a')['nodeUrl'], 'http://n:9053', 'nodeUrl passed as env');
 
 // compiled binary (no extension) is executed directly, not through the interpreter
 $r = (new ErgoWallet(__DIR__ . '/tests/fake-bin', node: '/nonexistent-node'))->balance('9a');

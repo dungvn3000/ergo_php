@@ -187,7 +187,8 @@ Tiền thừa trả về chính địa chỉ gửi. Token trong các box đầu 
 ```php
 require 'php/ErgoWallet.php';
 
-$w = new ErgoWallet('/path/to/ergo-wallet.mjs', mnemonic: $mnemonic, network: 'testnet');
+$w = new ErgoWallet('/path/to/ergo-wallet.mjs', mnemonic: $mnemonic, network: 'testnet', nodeUrl: 'http://127.0.0.1:9052');
+// nodeUrl bỏ trống = env ERGO_NODE_URL, không có thì mainnet dùng https://sv1.erg.vn (testnet bắt buộc)
 
 // Ví mới: sinh mnemonic và gán vào chính $w (ghi đè mnemonic cũ nếu có). Nhớ lưu $w->mnemonic().
 // $w = new ErgoWallet('/path/to/ergo-wallet.mjs', network: 'testnet');

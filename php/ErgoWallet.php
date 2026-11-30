@@ -7,6 +7,7 @@ final class ErgoWallet
         private ?string $mnemonic = null,
         private string $network = 'mainnet', // or 'testnet'
         private string $node = 'node',
+        private ?string $nodeUrl = null,     // Ergo node API (isExplorer=true); null = ERGO_NODE_URL env, else CLI default (mainnet: https://sv1.erg.vn)
     ) {}
 
     /**
@@ -96,6 +97,7 @@ final class ErgoWallet
         $env = getenv() + ['ERGO_NETWORK' => $this->network];
         $env['ERGO_NETWORK'] = $this->network;
         if ($this->mnemonic !== null) $env['ERGO_MNEMONIC'] = $this->mnemonic;
+        if ($this->nodeUrl !== null) $env['ERGO_NODE_URL'] = $this->nodeUrl;
 
         // array command = no shell, no injection
         // compiled binary (no extension / .exe) runs directly; scripts run through the interpreter
