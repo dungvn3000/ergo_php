@@ -62,6 +62,7 @@ $r = $fake()->compile('pk && HEIGHT > d', ['pk' => 'pk:9x', 'd' => 'int:5']);
 $eq(json_encode($r['args']), json_encode(['compile', '--script', 'pk && HEIGHT > d', '--const', 'pk=pk:9x', '--const', 'd=int:5']), 'compile args');
 $eq(json_encode($fake()->balance('9a')['args']), json_encode(['balance', '9a']), 'balance args');
 $eq(json_encode($fake()->status('abc')['args']), json_encode(['status', 'abc']), 'status args');
+$eq(json_encode($fake()->boxes('9a')), json_encode([['boxes', '9a']]), 'boxes args + unwraps');
 $eq(json_encode($fake()->addresses(2, 5)), json_encode([['index' => 0, 'address' => '9fake']]), 'addresses unwraps');
 
 // newWallet: generates a mnemonic and switches this wallet to it

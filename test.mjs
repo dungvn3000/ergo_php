@@ -69,6 +69,11 @@ assert.match(bad.r.error, /Insufficient/);
 bad = await dry("--to", to, "--token", "xyz:1");
 assert.match(bad.r.error, /--token must be/);
 
+// ---- boxes
+({ r } = await cli("boxes", me));
+assert.deepEqual(r.boxes.map((b) => b.boxId), [wallet.boxId]);
+assert.match((await cli("boxes", "nope")).r.error, /invalid address/);
+
 // ---- compile
 const c = await cli("compile", "--script", "ownerPK && HEIGHT > deadline", "--const", `ownerPK=pk:${me}`, "--const", "deadline=int:1400000");
 assert.equal(c.r.ergoTree, lockTree);

@@ -12,4 +12,5 @@ echo json_encode([
     'mnemonic' => getenv('ERGO_MNEMONIC'),
     'nodeUrl' => getenv('ERGO_NODE_URL'),
     'addresses' => [['index' => 0, 'address' => '9fake']],
+    'boxes' => [array_slice($argv, 1)],
 ]), "\n";

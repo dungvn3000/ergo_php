@@ -58,6 +58,10 @@ ERGO_MNEMONIC="..." node ergo-wallet.mjs address --index 0 --count 3
 node ergo-wallet.mjs balance 9hY16vzHmmfyVBwKeFGHvb2bMFsG94A1u7To1QWtUokACyFVENQ
 # {"address":"9h...","nanoErgs":123,"tokens":[{"tokenId":"...","amount":1,"name":"...","decimals":0}],"unconfirmed":{"nanoErgs":0,"tokens":[]}}
 
+# Box chưa tiêu của một địa chỉ (ví hoặc contract), theo góc nhìn mempool: có output chưa xác nhận, bỏ box đang bị tx chờ tiêu
+node ergo-wallet.mjs boxes 9h...
+# {"address":"9h...","boxes":[{"boxId":"...","value":1000000,"ergoTree":"...","assets":[...],"additionalRegisters":{...},...}]}
+
 # Trạng thái tx: confirmed (kèm height, confirmations) | pending (trong mempool) | not_found (chưa gửi hoặc bị loại khỏi mempool)
 node ergo-wallet.mjs status <txId>
 # {"txId":"...","status":"confirmed","height":1927237,"confirmations":15}
@@ -207,6 +211,7 @@ $w = new ErgoWallet('/path/to/ergo-wallet.mjs', mnemonic: $mnemonic, network: 't
 
 $w->addresses(0, 1);                          // [['index'=>0,'address'=>'3W...']]
 $w->balance('3W...');                         // ['nanoErgs'=>..., 'tokens'=>[...]]
+$w->boxes('3W...');                           // [['boxId'=>..., 'value'=>..., 'assets'=>[...], ...], ...] box chưa tiêu
 $w->status($txId);                            // ['status'=>'confirmed'|'pending'|'not_found', 'height'=>..., 'confirmations'=>...]
 $tx = $w->send('3W...', '1000000000');        // ['txId'=>...]
 $w->send('3W...', null, tokens: ['03faf2...' => '100']);   // chỉ gửi token

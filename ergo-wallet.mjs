@@ -133,6 +133,12 @@ const commands = {
     return { address: a, nanoErgs: BigInt(c.nanoErgs), tokens: tokens(c.tokens), unconfirmed: { nanoErgs: BigInt(u.nanoErgs), tokens: tokens(u.tokens) } };
   },
 
+  // unspent boxes as the mempool sees them (unconfirmed outputs in, boxes spent by pending txs out); works for contract addresses too
+  async boxes(o, [a]) {
+    checkAddress(a ?? "");
+    return { address: a, boxes: await unspentBoxes(a) };
+  },
+
   // confirmed (in a block) | pending (in mempool) | not_found (never sent, or dropped from mempool)
   async status(o, [id]) {
     if (!isHex(id ?? "", 32)) throw new Error(`invalid tx id: ${id}`);
@@ -198,7 +204,7 @@ try {
     options: { index: { type: "string" }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" } },
   });
   const [cmd, ...rest] = positionals;
-  if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|status|compile|send> [options]`);
+  if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|boxes|status|compile|send> [options]`);
   out(await commands[cmd](values, rest));
 } catch (e) {
   out({ error: e.message });

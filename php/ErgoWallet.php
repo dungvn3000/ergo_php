@@ -56,6 +56,8 @@ final class ErgoWallet
     public function addresses(int $index = 0, int $count = 1): array { return $this->run(['address', '--index', (string)$index, '--count', (string)$count])['addresses']; }
     
     public function balance(string $address): array { return $this->run(['balance', $address]); }
+    /** Unspent boxes of $address (mempool-aware): [['boxId'=>.., 'value'=>.., 'assets'=>[..], 'additionalRegisters'=>[..], ..], ..] */
+    public function boxes(string $address): array { return $this->run(['boxes', $address])['boxes']; }
 
     /** ['status' => 'confirmed'|'pending'|'not_found', 'height' => .., 'confirmations' => ..] (height/confirmations only when confirmed) */
     public function status(string $txId): array { return $this->run(['status', $txId]); }
