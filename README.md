@@ -203,12 +203,13 @@ $w->send('3W...', '1000000000', dryRun: true);
 
 // Contract time-lock
 $c = $w->compile('ownerPK && HEIGHT > deadline', ['ownerPK' => 'pk:3W...', 'deadline' => 'int:1500000']);
-$w->send($c['address'], '10000000');          // deposit
-$w->send(null, null, boxes: [$boxId]);        // withdraw về ví mình
+$dep = $w->send($c['address'], '10000000');   // deposit
+$boxId = $dep['outputBoxIds'][0];             // box nằm trong contract, lưu lại để withdraw
+$w->send(null, null, boxes: [$boxId]);        // withdraw về ví mình (sau khi HEIGHT > deadline)
 
 // Contract PinLock
 $hash = ErgoWallet::blake2b256(hex2bin($pin));
-$w->send($pinLockAddress, '3000000', regs: ['R4' => "bytes:$hash"]);                        // deposit
+$boxId = $w->send($pinLockAddress, '3000000', regs: ['R4' => "bytes:$hash"])['outputBoxIds'][0];  // deposit
 $w->send($myAddress, '1900000', boxes: [$boxId], regs: ['R4' => "bytes:$pin"]);           // withdraw
 ```
 
