@@ -269,3 +269,7 @@ so numbers larger than `PHP_INT_MAX` come back as strings.
 - `send` only spends boxes of one mnemonic (one or more `--index`); combining wallets of different mnemonics needs multi-party signing.
 - Single-key signing: contracts that reduce to OR/AND of several keys (multisig, HeadsOrTails after `gameEnd`) can't be signed yet.
 - `status` = `not_found` doesn't distinguish "never sent" from "dropped from the mempool".
+
+## License
+
+[MIT](LICENSE).
