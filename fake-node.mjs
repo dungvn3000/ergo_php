@@ -78,6 +78,7 @@ export async function startFakeNode({ height = 1_500_000 } = {}) {
       const pool = q.get("includeUnconfirmed") === "true" ? poolOutputs() : [];
       const skip = q.get("excludeMempoolSpent") === "true" ? poolSpent() : new Set();
       const all = [...boxes.values()].filter((b) => !spent.has(b.boxId)).concat(pool).filter((b) => b.ergoTree === tree && !skip.has(b.boxId));
+      if (q.get("sortDirection") === "desc") all.reverse(); // like the node: newest first on request
       const offset = Number(q.get("offset") ?? 0);
       return all.slice(offset, offset + Number(q.get("limit") ?? 5));
     },
