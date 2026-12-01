@@ -92,6 +92,15 @@ ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to 9h... --token 03faf2...:100 -
 # {"from":"9h...","to":"9h...","amount":1000000,"tokens":[{"tokenId":"03faf2...","amount":100}],"fee":1100000,"txId":"..."}
 ```
 
+```bash
+# Several outputs in one tx: --out <address>:<nanoERG>, repeatable (plain ERG). No --to needed; an address may repeat.
+# E.g. split a wallet into equal boxes (one fee for the whole tx):
+ERGO_MNEMONIC="..." node ergo-wallet.mjs send --out 9h...:1050000000 --out 9h...:1050000000 --out 9h...:1050000000
+# {"from":"9h...","outs":[{"to":"9h...","amount":1050000000},...],"outBoxIds":["...","...","..."],"toBoxId":null,...}
+# With --to, the --to output stays OUTPUTS(0) and the --out outputs follow it. outBoxIds are in --out order.
+# Not combinable with --all.
+```
+
 ## Contracts (ErgoScript)
 
 ```bash
@@ -224,6 +233,7 @@ $w->send('3W...', '1000000000', dryRun: true);
 $w->sendAll('3W...');                         // all ERG (minus fee) + all tokens of address index 0
 $w->send('3W...', '1000000000', index: [0, 1]); // spend boxes of index 0 and 1 (same mnemonic), change to index 0
 $w->sendAll('3W...', index: [0, 1, 2]);       // sweep several addresses into one
+$w->send(null, null, outs: [['3W...', '1050000000'], ['3W...', '1050000000']]); // several outputs in one tx (split a wallet); ['outBoxIds' => [...]]
 
 // Time-lock contract
 $c = $w->compile('ownerPK && HEIGHT > deadline', ['ownerPK' => 'pk:3W...', 'deadline' => 'int:1500000']);

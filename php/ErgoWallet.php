@@ -100,6 +100,9 @@ final class ErgoWallet
      * $boxes: box ids to spend (e.g. contract boxes); with $to = null they are swept back to own address.
      * $regs: registers on the $to output (OUTPUTS(0)), e.g. ['R4' => 'bytes:<hex>'], same types as compile().
      * $boxLast: put $boxes after the wallet's own inputs (for contracts reading INPUTS(INPUTS.size-1)); default first.
+     * $outs: extra plain-ERG outputs after the $to one, as [[address, nanoERG], ...]; addresses may repeat, and $to may be
+     *        null when there are $outs (e.g. split a wallet: send(null, null, outs: [[$me, '1000000000'], [$me, '1000000000']])).
+     *        Result 'outBoxIds' lists their box ids in the same order.
      */
     /** Send everything (all ERG minus fee + all tokens) of address $index (or several: [0, 1]) to $to. */
     public function sendAll(string $to, ?string $fee = null, int|array $index = 0, bool $dryRun = false): array
@@ -110,10 +113,11 @@ final class ErgoWallet
         return $this->run($args);
     }
 
-    public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int|array $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false): array
+    public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int|array $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false, array $outs = []): array
     {
         $args = ['send', ...self::indexArgs($index)];
         if ($to !== null) array_push($args, '--to', $to);
+        foreach ($outs as [$addr, $nano]) array_push($args, '--out', "$addr:$nano");
         foreach ($boxes as $id) array_push($args, '--box', $id);
         foreach ($regs as $r => $v) array_push($args, '--reg', "$r=$v");
         if ($amount !== null) array_push($args, '--amount', $amount);

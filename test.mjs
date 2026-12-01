@@ -64,6 +64,24 @@ assert.equal(tokenSum(r.tx.outputs.find((o) => o.boxId === r.toBoxId)), 500n);
 assert.match((await dry("--all")).r.error, /--all needs --to/);
 assert.match((await dry("--to", to, "--all", "--amount", "1")).r.error, /--all needs --to/);
 
+// --out <address>:<nanoERG>, repeatable: extra plain-ERG outputs, e.g. split the wallet into equal boxes (no --to needed)
+({ r } = await dry("--out", `${me}:1000000000`, "--out", `${me}:1000000000`, "--out", `${to}:2000000`));
+checkTx(r);
+const outBox = (id) => r.tx.outputs.find((o) => o.boxId === id);
+assert.equal(r.outBoxIds.length, 3);
+assert.equal(new Set(r.outBoxIds).size, 3, "same address twice: two distinct boxes");
+assert.deepEqual(r.outBoxIds.map((id) => outBox(id).value), [1000000000, 1000000000, 2000000], "outBoxIds in --out order");
+assert.deepEqual(r.outBoxIds.map((id) => outBox(id).ergoTree === key.address.ergoTree), [true, true, false]);
+assert.equal(r.toBoxId, null, "no --to");
+// with --to: the --to output stays OUTPUTS(0) (contracts rely on it), --out boxes come after it
+({ r } = await dry("--to", to, "--amount", "5000000", "--out", `${me}:1000000000`));
+checkTx(r);
+assert.equal(r.toBoxId, r.tx.outputs[0].boxId, "--to stays OUTPUTS(0) with --out");
+assert.equal(r.tx.outputs.find((o) => o.boxId === r.outBoxIds[0]).value, 1000000000);
+assert.match((await dry("--out", "nope")).r.error, /--out must be <address>:<nanoERG>/);
+assert.match((await dry("--out", `${me}:1.5`)).r.error, /--out amount must be an integer/);
+assert.match((await dry("--to", to, "--all", "--out", `${me}:1000000`)).r.error, /--all/);
+
 // several --index (same mnemonic): boxes of both addresses spent in one tx, each signed with its own key
 const box1 = node.fund(root.deriveChild(1).address.ergoTree, 1_000_000_000);
 ({ r } = await dry("--index", "0", "--index", "1", "--to", to, "--amount", "10500000000"));

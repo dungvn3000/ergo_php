@@ -162,8 +162,15 @@ const commands = {
     // --all: every own box goes in, everything minus fee (all ERG + all tokens) goes to --to as change
     const all = !!o.all;
     if (all && (o.to === undefined || o.amount !== undefined || o.token || o.box || o.reg)) throw new Error("--all needs --to and takes no --amount/--token/--box/--reg");
-    // --box without --to: sweep those boxes to own address (e.g. withdraw from a contract)
-    const to = o.to === undefined && boxIds.length ? undefined : checkAddress(o.to ?? "");
+    // --out <address>:<nanoERG>, repeatable: extra plain-ERG outputs after the --to one (e.g. split a wallet into equal boxes)
+    const outs = (o.out ?? []).map((v) => {
+      const i = v.lastIndexOf(":");
+      if (i < 1) fail(`--out must be <address>:<nanoERG>, got: ${v}`);
+      return { to: checkAddress(v.slice(0, i)), amount: nano(v.slice(i + 1), "out amount") };
+    });
+    if (all && outs.length) throw new Error("--all takes no --out");
+    // --box without --to: sweep those boxes to own address (e.g. withdraw from a contract); --out alone needs no --to
+    const to = o.to === undefined && (boxIds.length || outs.length) ? undefined : checkAddress(o.to ?? "");
     const tokens = (o.token ?? []).map(parseToken);
     // token-only send: box still must carry min ERG
     const regs = (o.reg ?? []).map((c) => (/^R[4-9]=/.test(c) ? parseConst(c) : fail(`--reg must be R4..R9=<type>:<value>, got: ${c}`)));
@@ -185,6 +192,7 @@ const commands = {
     const builder = new TransactionBuilder(info.fullHeight).from(inputs, { ensureInclusion: all }).sendChangeTo(all ? to : from).payFee(fee);
     // --to output is always OUTPUTS(0): contracts like PinLock check OUTPUTS(0).R4
     if (to && !all) builder.to(new OutputBuilder(amount, to).addTokens(tokens).setAdditionalRegisters(Object.fromEntries(regs)));
+    for (const x of outs) builder.to(new OutputBuilder(x.amount, x.to));
     if (boxIds.length) builder.configureSelector((s) => s.ensureInclusion(boxIds));
     const unsigned = builder.build().toEIP12Object();
     // picked boxes come first (contracts often check INPUTS(0)); --box-last puts them last for contracts reading INPUTS(INPUTS.size-1)
@@ -195,7 +203,15 @@ const commands = {
     const toTree = to && ErgoAddress.fromBase58(to).ergoTree;
     const toBoxId = to ? signed.outputs.find((b) => b.ergoTree === toTree).boxId : null;
     const sent = all ? signed.outputs.filter((b) => b.ergoTree === toTree).reduce((s, b) => s + BigInt(b.value), 0n) : amount;
-    const result = { from, to: to ?? from, amount: sent, tokens, boxes: boxIds, fee, toBoxId, outputBoxIds: signed.outputs.map((b) => b.boxId) };
+    // outBoxIds: the --out outputs in --out order, matched by ergoTree + value (several may go to the same address), not by position
+    const used = new Set([toBoxId]);
+    const outBoxIds = outs.map((x) => {
+      const tree = ErgoAddress.fromBase58(x.to).ergoTree;
+      const b = signed.outputs.find((b) => !used.has(b.boxId) && b.ergoTree === tree && BigInt(b.value) === x.amount);
+      used.add(b.boxId);
+      return b.boxId;
+    });
+    const result = { from, to: to ?? from, amount: sent, tokens, boxes: boxIds, outs, fee, toBoxId, outBoxIds, outputBoxIds: signed.outputs.map((b) => b.boxId) };
     if (o["dry-run"]) return { ...result, txId: signed.id, tx: signed };
     const res = await api(`/transactions`, { body: toJson(signed) }); // node answers with the tx id as a JSON string
     return { ...result, txId: typeof res === "string" ? res : signed.id };
@@ -205,7 +221,7 @@ const commands = {
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { index: { type: "string", multiple: true }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" } },
+    options: { index: { type: "string", multiple: true }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, out: { type: "string", multiple: true }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" } },
   });
   const [cmd, ...rest] = positionals;
   if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|boxes|status|compile|send> [options]`);

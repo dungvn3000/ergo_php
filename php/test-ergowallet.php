@@ -66,6 +66,7 @@ $eq(json_encode($r['args']), json_encode(['send', '--index', '3', '--to', '9to',
 $eq(json_encode($fake()->sendAll('9to', '2000', 1, true)['args']), json_encode(['send', '--index', '1', '--to', '9to', '--all', '--fee', '2000', '--dry-run']), 'sendAll args');
 $eq(json_encode($fake()->send('9to', '1', index: [0, 2])['args']), json_encode(['send', '--index', '0', '--index', '2', '--to', '9to', '--amount', '1']), 'send several indexes');
 $eq(json_encode($fake()->sendAll('9to', index: [1, 3])['args']), json_encode(['send', '--index', '1', '--index', '3', '--to', '9to', '--all']), 'sendAll several indexes');
+$eq(json_encode($fake()->send(null, null, outs: [['9me', '1000'], ['9me', '1000']])['args']), json_encode(['send', '--index', '0', '--out', '9me:1000', '--out', '9me:1000']), 'send outs args');
 $r = $fake()->send(null, null, boxes: ['b']);
 $eq(json_encode($r['args']), json_encode(['send', '--index', '0', '--box', 'b']), 'send sweep args');
 
