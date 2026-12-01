@@ -14,6 +14,7 @@ const emit = (o) => JSON.stringify(o).replace(/"(value|amount|nanoErgs)":"(\d+)"
 export async function startFakeNode({ height = 1_500_000 } = {}) {
   const boxes = new Map(); // boxId -> box, confirmed
   const spent = new Set(); // boxIds spent on chain
+  const spentBy = new Map(); // boxId -> id of the confirmed tx that spent it (extra index: /blockchain/box/byId)
   let mempool = []; // pending signed txs
   const included = new Map(); // txId -> inclusion height
   const poolSpent = () => new Set(mempool.flatMap((t) => t.inputs.map((i) => i.boxId)));
@@ -39,7 +40,7 @@ export async function startFakeNode({ height = 1_500_000 } = {}) {
     mine() {
       height++;
       for (const tx of mempool) {
-        tx.inputs.forEach((i) => spent.add(i.boxId));
+        tx.inputs.forEach((i) => { spent.add(i.boxId); spentBy.set(i.boxId, tx.id); });
         tx.outputs.forEach((o, index) => node.addBox({ ...o, transactionId: tx.id, index }));
         included.set(tx.id, height);
       }
@@ -81,7 +82,13 @@ export async function startFakeNode({ height = 1_500_000 } = {}) {
       return all.slice(offset, offset + Number(q.get("limit") ?? 5));
     },
     "GET /utxo/withPool/byId": (id) => findBox(id),
-    "GET /transactions/unconfirmed/inputs/byBoxId": (id) => mempool.find((t) => t.inputs.some((i) => i.boxId === id)),
+    // like the real node: the INPUT being spent (the box + its spendingProof), not the spending tx: no tx id in it
+    "GET /transactions/unconfirmed/inputs/byBoxId": (id) => {
+      const input = mempool.flatMap((t) => t.inputs).find((i) => i.boxId === id);
+      return input && { ...findBox(id), spendingProof: input.spendingProof };
+    },
+    // extra index: a confirmed box (spent or not) with spentTransactionId; mempool-only boxes are unknown here
+    "GET /blockchain/box/byId": (id) => boxes.has(id) && { ...boxes.get(id), spentTransactionId: spentBy.get(id) ?? null },
     "GET /blockchain/transaction/byId": (id) => included.has(id) && { id, inclusionHeight: included.get(id), numConfirmations: height - included.get(id) + 1 },
     "GET /transactions/unconfirmed/byTransactionId": (id) => mempool.find((t) => t.id === id),
     "POST /blockchain/balance": (_, q, body) => {

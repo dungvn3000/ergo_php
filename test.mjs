@@ -161,7 +161,12 @@ assert.equal(bal.r.unconfirmed.nanoErgs > 0, true);
 
 // --box on a box a pending tx is spending -> clear error; on an unconfirmed output -> usable
 bad = await dry("--box", wallet.boxId);
-assert.match(bad.r.error, /being spent by pending tx/);
+assert.match(bad.r.error, /being spent by a pending tx/);
+// fake node answers like the real one: the mempool input endpoint gives the input (box + spendingProof), no tx id
+const pendingInput = await (await fetch(`${node.url}/transactions/unconfirmed/inputs/byBoxId/${wallet.boxId}`)).json();
+assert.equal(pendingInput.boxId, wallet.boxId);
+assert.ok(pendingInput.spendingProof?.proofBytes, "input carries its spendingProof");
+assert.equal(pendingInput.id, undefined, "no spending tx id, as on the real node");
 const deposit = await cli("send", "--to", c.r.address, "--amount", "10000000"); // into the time-lock, still pending
 const pendingLock = deposit.r.outputBoxIds[0];
 ({ r } = await dry("--box", pendingLock));
@@ -190,6 +195,11 @@ for (const bad of ["64", "100", "abc"]) assert.match((await cli("new", "--streng
 // ---- testnet needs an explicit node
 bad = await new Promise((ok) => execFile(BIN, [...PRE, "balance", "3WxvLFyU1FHLCq1eEtanUZ666bTqQsX3NX4pfto2gQbpLPj7YC83"], { env: { ...process.env, ERGO_NETWORK: "testnet", ERGO_NODE_URL: "" } }, (_, o) => ok(JSON.parse(o))));
 assert.match(bad.error, /ERGO_NODE_URL/);
+
+// extra index: a box spent in a block reports its spending tx
+node.mine();
+const spentInfo = await (await fetch(`${node.url}/blockchain/box/byId/${wallet.boxId}`)).json();
+assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransactionId of a box spent on chain");
 
 node.close();
 console.log("ok");

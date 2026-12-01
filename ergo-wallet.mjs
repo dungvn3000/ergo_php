@@ -46,7 +46,8 @@ async function pickBox(id) {
   const box = await api(`/utxo/withPool/byId/${id}`).catch(notFound);
   if (!box) throw new Error(`box not found or already spent: ${id}`);
   const pending = await api(`/transactions/unconfirmed/inputs/byBoxId/${id}`).catch(notFound);
-  if (pending) throw new Error(`box is being spent by pending tx ${pending.id}: ${id}`);
+  // the node answers with the input (box + spendingProof), not the tx: it carries no id of the spending tx
+  if (pending) throw new Error(`box is being spent by a pending tx: ${id}`);
   return box;
 }
 
