@@ -247,7 +247,8 @@ const commands = {
   async build(o) {
     let text = "";
     for await (const chunk of process.stdin) text += chunk;
-    const parsed = text.trim() ? JSON.parse(text) : fail("build needs a JSON tx spec on stdin");
+    // parseJson: a PHP int above 2^53 (token amounts) arrives as a JSON number, plain JSON.parse would round it
+    const parsed = text.trim() ? parseJson(text) : fail("build needs a JSON tx spec on stdin");
     const specs = [parsed].flat();
     const keys = o.sign ? [...new Set(o.index ?? ["0"])].map((i) => (/^\d+$/.test(i) ? rootKey().deriveChild(Number(i)) : fail(`invalid --index: ${i}`))) : [];
     const mine = new Set(keys.map((k) => k.address.ergoTree));

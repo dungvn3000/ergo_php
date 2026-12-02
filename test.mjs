@@ -224,6 +224,10 @@ assert.equal(r.tx.outputs.flatMap((o) => o.assets).filter((a) => a.tokenId === B
   b = await build({ ...spec("hex:0201"), outputs: [{ address: to, value: "9000000000" }] }, "--sign");
   assert.match(b.r.error ?? "", /Insufficient inputs/i);
   assert.match((await build("")).r.error, /JSON tx spec on stdin/);
+  // a token amount above 2^53 sent as a JSON number (as PHP encodes ints) keeps its exact value
+  const BIGAMT = "9007199254740993", bigBox = node.fund(key.address.ergoTree, 1_000_000_000, [{ tokenId: "e".repeat(64), amount: BIGAMT }]);
+  b = await build(JSON.stringify({ inputs: [bigBox], outputs: [{ address: to, value: "100000000" }], changeAddress: me }).replace(`"amount":"${BIGAMT}"`, `"amount":${BIGAMT}`), "--sign");
+  assert.deepEqual(b.r.unsigned?.outputs.flatMap((x) => x.assets).map((a) => a.amount), [BIGAMT], b.out);
 }
 
 // ---- new: word count by strength, clear error on bad strength
