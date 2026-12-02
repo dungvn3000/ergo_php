@@ -5,7 +5,7 @@ Every command prints **one JSON object** to stdout. On error: `{"error":"..."}` 
 
 ## Install
 
-Requires Node >= 18.
+Requires Node >= 18. The PHP wrapper needs PHP 8.1+ with ext-curl (`ErgoNode`) and ext-sodium (`blake2b256`, address checks).
 
 ```bash
 npm install
@@ -34,10 +34,10 @@ The Linux builds need glibc (Debian/Ubuntu/RHEL). For Alpine (musl) build with `
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `ERGO_MNEMONIC` | Seed phrase (required for `address`, `send`) | — |
+| `ERGO_MNEMONIC` | Seed phrase (required for `address`, `send`, `build --sign`) | — |
 | `ERGO_PASSPHRASE` | BIP39 passphrase (if any) | empty |
 | `ERGO_NETWORK` | `mainnet` or `testnet` | `mainnet` |
-| `ERGO_NODE_URL` | Ergo node URL with extra index enabled (`isExplorer=true`, needed for mempool-aware box queries by address) | `https://sv1.erg.vn` (testnet: must be set) |
+| `ERGO_NODE_URL` | Ergo node URL with extra index enabled (`isExplorer=true`, needed for mempool-aware box queries by address). Several, comma-separated = failover: a node that is down, times out (15 s) or answers 5xx is skipped for the next one, in the CLI and in `ErgoNode` | `https://sv1.erg.vn` (testnet: must be set) |
 
 The mnemonic is passed via env, **not** as a command-line argument, because arguments show up in `ps`.
 
@@ -273,6 +273,29 @@ $hash = ErgoWallet::blake2b256(hex2bin($pin));
 $boxId = $w->send($pinLockAddress, '3000000', regs: ['R4' => "bytes:$hash"])['toBoxId'];  // deposit
 $w->send($myAddress, '1900000', boxes: [$boxId], regs: ['R4' => "bytes:$pin"]);           // withdraw
 ```
+
+### Reading the node from PHP (`ErgoNode`)
+
+Reads need no CLI process: `ErgoNode` (ext-curl) talks to the node directly and keeps the connection alive, about
+3–5× faster than spawning the CLI. `ErgoWallet::boxes()`, `balance()` and `status()` use it, with the same results as
+the CLI commands; `$w->node()` gives the client on the wallet's node URL(s) and network.
+
+```php
+require 'php/ErgoNode.php';
+
+$n = new ErgoNode();                                   // ERGO_NODE_URL env, else https://sv1.erg.vn (mainnet)
+$n = new ErgoNode('https://sv1.erg.vn,https://node2.example', 'mainnet'); // or an array; failover in that order
+$n->height();                                          // full height of the node
+$n->boxes('9h...');                                    // all unspent boxes (mempool-aware), paged by 500
+$n->boxes('9h...', limit: 50, newestFirst: true);      // newest 50 only (one request): for untrusted addresses
+$n->balance('9h...');                                  // as the CLI's balance
+$n->status($txId);                                     // as the CLI's status
+$n->get('/blockchain/box/byId/' . $boxId);             // any node GET; null on 404
+$n->post('/blockchain/balance', '9h...');              // any node POST, body JSON-encoded
+```
+
+Errors are `RuntimeException` (`no Ergo node answered: ...` when every node failed; `node 400: ...` for a request
+the node refuses, not retried elsewhere). JSON is decoded with `JSON_BIGINT_AS_STRING`.
 
 Unit conversion (string math, no floats, so no rounding errors):
 
