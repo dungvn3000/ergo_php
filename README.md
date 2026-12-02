@@ -5,7 +5,9 @@ Every command prints **one JSON object** to stdout. On error: `{"error":"..."}` 
 
 ## Install
 
-Requires Node >= 18. The PHP wrapper needs PHP 8.1+ with ext-curl (`ErgoNode`) and ext-sodium (`blake2b256`, address checks).
+Requires Node >= 22 (LTS). Node 21+ is the minimum: integers above 2^53 (token amounts) are kept exact by reading
+JSON with `JSON.parse` source text, which older Node lacks and would round silently (Debian 13 ships Node 20: use the
+NodeSource `node_22.x` repo). The PHP wrapper needs PHP 8.1+ with ext-curl (`ErgoNode`) and ext-sodium (`blake2b256`, address checks).
 
 ```bash
 npm install
