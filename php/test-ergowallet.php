@@ -77,49 +77,46 @@ $eq($r['stdin'], '{"inputs":[{"boxId":"b"}],"changeAddress":"9me"}', 'build spec
 $eq(json_encode($fake()->build([['inputs' => []]], objects: true)->empty), '{}', 'build objects keeps {}');
 $eq($fake()->build([])['args'], ['build', '--index', '0'], 'build unsigned');
 
-// compile / balance / addresses
+// compile / addresses (balance/boxes/status go to the node: ErgoNode, tested in test.mjs)
 $r = $fake()->compile('pk && HEIGHT > d', ['pk' => 'pk:9x', 'd' => 'int:5']);
 $eq(json_encode($r['args']), json_encode(['compile', '--script', 'pk && HEIGHT > d', '--const', 'pk=pk:9x', '--const', 'd=int:5']), 'compile args');
-$eq(json_encode($fake()->balance('9a')['args']), json_encode(['balance', '9a']), 'balance args');
-$eq(json_encode($fake()->status('abc')['args']), json_encode(['status', 'abc']), 'status args');
-$eq(json_encode($fake()->boxes('9a')), json_encode([['boxes', '9a']]), 'boxes args + unwraps');
 $eq(json_encode($fake()->addresses(2, 5)), json_encode([['index' => 0, 'address' => '9fake']]), 'addresses unwraps');
 
 // newWallet: generates a mnemonic and switches this wallet to it
 $w = $fake('old words');
 $eq($w->newWallet(), $w, 'newWallet returns same wallet');
 $eq($w->mnemonic(), 'new --strength 160', 'newWallet sets mnemonic');
-$eq($w->balance('9a')['mnemonic'], 'new --strength 160', 'new mnemonic used for later calls');
+$eq($w->compile('x')['mnemonic'], 'new --strength 160', 'new mnemonic used for later calls');
 $eq($w->newWallet(24)->mnemonic(), 'new --strength 256', 'newWallet 24 words = 256 bits');
 $eq($w->newWallet(12)->mnemonic(), 'new --strength 128', 'newWallet 12 words = 128 bits');
 $throws(fn () => $w->newWallet(13), 'bad word count', InvalidArgumentException::class, 'words must be');
 
 // no shell: metacharacters arrive as one literal argument
 $evil = 'x"; touch /tmp/pwned_ergo; echo "$(id) `id` \\ \'';
-$eq($fake()->balance($evil)['args'][1], $evil, 'shell metacharacters passed literally');
+$eq($fake()->compile($evil)['args'][2], $evil, 'shell metacharacters passed literally');
 
 // secrets via env, never argv; network
-$r = $fake('word1 word2')->balance('9a');
+$r = $fake('word1 word2')->compile('x');
 $eq($r['mnemonic'], 'word1 word2', 'mnemonic in env');
 $eq(str_contains(json_encode($r['args']), 'word1'), false, 'mnemonic not in argv');
 $eq($r['network'], 'mainnet', 'default network');
-$eq($fake(network: 'testnet')->balance('9a')['network'], 'testnet', 'testnet network');
+$eq($fake(network: 'testnet')->compile('x')['network'], 'testnet', 'testnet network');
 putenv('ERGO_NETWORK=testnet'); // parent env must not override the constructor choice
-$eq($fake()->balance('9a')['network'], 'mainnet', 'constructor network wins over parent env');
+$eq($fake()->compile('x')['network'], 'mainnet', 'constructor network wins over parent env');
 putenv('ERGO_NETWORK');
-$eq((new ErgoWallet(__DIR__ . '/tests/fake-cli.php', node: PHP_BINARY, nodeUrl: 'http://n:9053'))->balance('9a')['nodeUrl'], 'http://n:9053', 'nodeUrl passed as env');
+$eq((new ErgoWallet(__DIR__ . '/tests/fake-cli.php', node: PHP_BINARY, nodeUrl: 'http://n:9053'))->compile('x')['nodeUrl'], 'http://n:9053', 'nodeUrl passed as env');
 
 // compiled binary (no extension) is executed directly, not through the interpreter
-$r = (new ErgoWallet(__DIR__ . '/tests/fake-bin', node: '/nonexistent-node'))->balance('9a');
-$eq([$r['args'], $r['bin']], ['balance 9a', true], 'binary runs directly');
+$r = (new ErgoWallet(__DIR__ . '/tests/fake-bin', node: '/nonexistent-node'))->compile('x');
+$eq([$r['args'], $r['bin']], ['compile --script x', true], 'binary runs directly');
 
 // errors
-$mode('error');   $throws(fn () => $fake()->balance('9a'), 'cli error', RuntimeException::class, 'boom');
-$mode('exit2');   $throws(fn () => $fake()->balance('9a'), 'non-zero exit', RuntimeException::class, 'exit 2');
-$mode('garbage'); $throws(fn () => $fake()->balance('9a'), 'bad output', RuntimeException::class, 'bad output');
-$throws(fn () => (new ErgoWallet('/nonexistent.mjs', node: PHP_BINARY))->balance('9a'), 'missing script', RuntimeException::class);
+$mode('error');   $throws(fn () => $fake()->compile('x'), 'cli error', RuntimeException::class, 'boom');
+$mode('exit2');   $throws(fn () => $fake()->compile('x'), 'non-zero exit', RuntimeException::class, 'exit 2');
+$mode('garbage'); $throws(fn () => $fake()->compile('x'), 'bad output', RuntimeException::class, 'bad output');
+$throws(fn () => (new ErgoWallet('/nonexistent.mjs', node: PHP_BINARY))->compile('x'), 'missing script', RuntimeException::class);
 // big numbers stay exact
-$mode('bigint');  $eq($fake()->balance('9a')['nanoErgs'], '92233720368547758071', 'bigint as string');
+$mode('bigint');  $eq($fake()->compile('x')['nanoErgs'], '92233720368547758071', 'bigint as string');
 putenv('FAKE');
 
 echo "ok php ergowallet\n";

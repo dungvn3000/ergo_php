@@ -8,8 +8,8 @@ import { SInt, SLong, SSigmaProp, SGroupElement, SColl, SByte } from "@fleet-sdk
 
 const env = process.env;
 const testnet = env.ERGO_NETWORK === "testnet";
-// Ergo node with extra index (isExplorer=true): gives mempool-aware box queries. Testnet has no default.
-const NODE = (env.ERGO_NODE_URL ?? (testnet ? "" : "https://sv1.erg.vn")).replace(/\/$/, "");
+// Ergo node(s) with extra index (isExplorer=true): gives mempool-aware box queries. Comma-separated = failover. Testnet has no default.
+const NODES = (env.ERGO_NODE_URL ?? (testnet ? "" : "https://sv1.erg.vn")).split(",").map((u) => u.trim().replace(/\/$/, "")).filter(Boolean);
 const network = testnet ? Network.Testnet : Network.Mainnet;
 
 // bigints and Fleet's string "value"/"amount" -> raw JSON numbers (node API wants int64 numbers; JS numbers would lose precision)
@@ -23,11 +23,19 @@ const out = (o) => process.stdout.write(toJson(o) + "\n");
 const parseJson = (text) => JSON.parse(text, (_, v, ctx) => (typeof v === "number" && !Number.isSafeInteger(v) && ctx?.source ? ctx.source : v));
 
 async function api(path, { body, ...init } = {}) {
-  if (!NODE) throw new Error("ERGO_NODE_URL env is required on testnet");
-  const res = await fetch(NODE + path, { ...init, ...(body !== undefined && { method: "POST", body }), headers: { "content-type": "application/json" } });
-  const text = await res.text();
-  if (!res.ok) throw Object.assign(new Error(`node ${res.status}: ${text}`), { status: res.status });
-  return parseJson(text);
+  if (!NODES.length) throw new Error("ERGO_NODE_URL env is required on testnet");
+  const errors = [];
+  for (const node of NODES) {
+    let res;
+    try {
+      res = await fetch(node + path, { ...init, ...(body !== undefined && { method: "POST", body }), headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(15000) });
+    } catch (e) { errors.push(`${node}: ${e.cause?.code ?? e.message}`); continue; } // down or timed out: next node
+    const text = await res.text();
+    if (res.status >= 500) { errors.push(`${node}: HTTP ${res.status}`); continue; } // failing node: next one; a 4xx is the request's fault
+    if (!res.ok) throw Object.assign(new Error(`node ${res.status}: ${text}`), { status: res.status });
+    return parseJson(text);
+  }
+  throw new Error(`no Ergo node answered: ${errors.join("; ")}`);
 }
 const notFound = (e) => (e.status === 404 ? null : Promise.reject(e));
 

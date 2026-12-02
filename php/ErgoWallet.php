@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/ErgoNode.php';
 // Thin wrapper around ergo-wallet.mjs. Mnemonic goes via env (not argv) so it never shows in `ps`.
 final class ErgoWallet
 {
@@ -7,8 +8,13 @@ final class ErgoWallet
         private ?string $mnemonic = null,
         private string $network = 'mainnet', // or 'testnet'
         private string $node = 'node',
-        private ?string $nodeUrl = null,     // Ergo node API (isExplorer=true); null = ERGO_NODE_URL env, else CLI default (mainnet: https://sv1.erg.vn)
+        private ?string $nodeUrl = null,     // Ergo node API (isExplorer=true), comma-separated for failover; null = ERGO_NODE_URL env, else mainnet https://sv1.erg.vn
     ) {}
+
+    private ?ErgoNode $client = null;
+
+    /** Read-only node client (plain PHP, no CLI process) on this wallet's node URL(s) and network. */
+    public function node(): ErgoNode { return $this->client ??= new ErgoNode($this->nodeUrl, $this->network); }
 
     /**
      * '1.5' ERG -> '1500000000' nanoERG. String math (floats lose precision). $decimals = token decimals for tokens.
@@ -76,12 +82,13 @@ final class ErgoWallet
     
     public function addresses(int $index = 0, int $count = 1): array { return $this->run(['address', '--index', (string)$index, '--count', (string)$count])['addresses']; }
     
-    public function balance(string $address): array { return $this->run(['balance', $address]); }
+    // reads go straight to the node (ErgoNode), no CLI process
+    public function balance(string $address): array { return $this->node()->balance($address); }
     /** Unspent boxes of $address (mempool-aware): [['boxId'=>.., 'value'=>.., 'assets'=>[..], 'additionalRegisters'=>[..], ..], ..] */
-    public function boxes(string $address): array { return $this->run(['boxes', $address])['boxes']; }
+    public function boxes(string $address): array { return $this->node()->boxes($address); }
 
     /** ['status' => 'confirmed'|'pending'|'not_found', 'height' => .., 'confirmations' => ..] (height/confirmations only when confirmed) */
-    public function status(string $txId): array { return $this->run(['status', $txId]); }
+    public function status(string $txId): array { return $this->node()->status($txId); }
 
     /**
      * Compile ErgoScript to ergoTree + P2S address.

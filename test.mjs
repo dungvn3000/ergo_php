@@ -240,5 +240,23 @@ node.mine();
 const spentInfo = await (await fetch(`${node.url}/blockchain/box/byId/${wallet.boxId}`)).json();
 assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransactionId of a box spent on chain");
 
+// ---- ErgoNode (PHP, no CLI process): same answers as the CLI; dead or failing nodes skipped (PHP and CLI)
+{
+  const DEAD = "http://127.0.0.1:9";
+  // async: the fake node runs in this process and must keep answering
+  const php = (code, urls = node.url) => new Promise((ok) => execFile("php", ["-r", `require "php/ErgoNode.php"; $n = new ErgoNode(${JSON.stringify(urls)}); try { echo json_encode(${code}); } catch (Throwable $e) { echo json_encode(["error" => $e->getMessage()]); }`], (_, o) => ok(JSON.parse(o))));
+  const ids = (bs) => (Array.isArray(bs) ? bs.map((b) => b.boxId).sort() : assert.fail(JSON.stringify(bs)));
+  assert.deepEqual(ids(await php(`$n->boxes("${me}")`)), ids((await cli("boxes", me)).r.boxes), "boxes as the CLI");
+  assert.equal((await php(`$n->boxes("${me}", 1, true)`)).length, 1, "limit");
+  assert.deepEqual(await php(`$n->status("${s1.r.txId}")`), (await cli("status", s1.r.txId)).r, "status as the CLI");
+  assert.equal((await php(`$n->status("${"a".repeat(64)}")`)).status, "not_found");
+  assert.equal(String((await php(`$n->balance("${me}")`)).nanoErgs), String((await cli("balance", me)).r.nanoErgs), "balance as the CLI");
+  assert.match((await php(`$n->boxes("xyz")`)).error, /invalid address/);
+  assert.equal(await php(`$n->height()`, `${DEAD}, ${node.url}`), node.height, "a dead node is skipped");
+  assert.match((await php(`$n->height()`, DEAD)).error, /no Ergo node answered/);
+  const viaCli = await new Promise((ok) => execFile(BIN, [...PRE, "status", s1.r.txId], { env: { ...env, ERGO_NODE_URL: `${DEAD},${node.url}` } }, (_, o) => ok(JSON.parse(o))));
+  assert.equal(viaCli.status, "confirmed", "CLI skips a dead node too");
+}
+
 node.close();
 console.log("ok");
