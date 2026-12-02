@@ -241,6 +241,14 @@ assert.equal(r.tx.outputs.flatMap((o) => o.assets).filter((a) => a.tokenId === B
   assert.deepEqual(b.r.unsigned?.outputs.flatMap((x) => x.assets).map((a) => a.amount), [BIGAMT], b.out);
 }
 
+// ---- a runtime without JSON.parse source text (Node < 21) is refused instead of rounding big integers silently
+if (!process.env.ERGO_CLI) { // simulated by hiding the reviver's context: only possible when running the .mjs through node
+  const noSource = "data:text/javascript,const p=JSON.parse;JSON.parse=(t,r)=>p(t,r&&((k,v)=>r(k,v)));";
+  const old = await new Promise((ok) => execFile("node", ["--import", noSource, "ergo-wallet.mjs", "new"], (err, o) => ok({ code: err?.code, r: JSON.parse(o) })));
+  assert.equal(old.code, 1);
+  assert.match(old.r.error, /Node 22\+ is required/);
+}
+
 // ---- new: word count by strength, clear error on bad strength
 assert.equal((await cli("new")).r.mnemonic.split(" ").length, 15);
 assert.equal((await cli("new", "--strength", "256")).r.mnemonic.split(" ").length, 24);
@@ -267,6 +275,7 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   assert.equal((await php(`$n->status("${"a".repeat(64)}")`)).status, "not_found");
   assert.equal(String((await php(`$n->balance("${me}")`)).nanoErgs), String((await cli("balance", me)).r.nanoErgs), "balance as the CLI");
   assert.match((await php(`$n->boxes("xyz")`)).error, /invalid address/);
+  assert.match((await php(`$n->boxes("${me}", 0)`)).error ?? "", /limit must be at least 1/);
   assert.equal(await php(`$n->height()`, `${DEAD}, ${node.url}`), node.height, "a dead node is skipped");
   assert.match((await php(`$n->height()`, DEAD)).error, /no Ergo node answered/);
   // a node without the extra index answers 404 on /blockchain: an error, not an empty wallet
@@ -315,7 +324,7 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
     [`sigmaProp("${me}")`, SSigmaProp(SGroupElement(key.publicKey))], [`groupElement("${hex.encode(key.publicKey)}")`, SGroupElement(key.publicKey)],
   ];
   const code = `require "php/ErgoRegister.php"; $out = []; foreach ([${cases.map(([c]) => `fn () => ErgoRegister::${c}`).join(",")}] as $f) { $h = $f(); $out[] = [$h, ErgoRegister::decode($h)]; }
-    foreach (["", "zz", "0201ff", "0a00", "0e05ab", "0802"] as $bad) { try { ErgoRegister::decode($bad); $out[] = "decoded $bad"; } catch (InvalidArgumentException) { $out[] = "refused"; } }
+    foreach (["", "zz", "0201ff", "0a00", "0e05ab", "0802", "0480808080808001", "0effffffffffffffffff01"] as $bad) { try { ErgoRegister::decode($bad); $out[] = "decoded $bad"; } catch (InvalidArgumentException) { $out[] = "refused"; } }
     try { ErgoRegister::byte(128); $out[] = "no range check"; } catch (InvalidArgumentException) { $out[] = "refused"; }
     $out[] = ErgoRegister::decode(["serializedValue" => "0201"]); $out[] = ErgoRegister::decode(ErgoRegister::long(PHP_INT_MAX))["value"] === PHP_INT_MAX && ErgoRegister::decode(ErgoRegister::long(PHP_INT_MIN))["value"] === PHP_INT_MIN; $out[] = ErgoWallet::publicKey("${me}"); $out[] = ErgoWallet::publicKey("${c.r.address}");
     echo json_encode($out);`;
@@ -329,11 +338,13 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   assert.deepEqual([res[13][1], res[15][1], res[16][1].value.length], [{ type: "Boolean", value: true }, { type: "Coll[Byte]", value: "" }, 400]);
   assert.deepEqual(res[17][1], { type: "SigmaProp", value: hex.encode(key.publicKey) });
   const n = cases.length;
-  assert.deepEqual(res.slice(n, n + 7), Array(7).fill("refused"), "bad hex, unknown type, trailing/short bytes, multi-key SigmaProp, out of range");
-  assert.deepEqual(res[n + 7], { type: "Byte", value: 1 }, "node register object");
-  assert.equal(res[n + 8], true, "Long extremes round-trip");
-  assert.equal(res[n + 9], hex.encode(key.publicKey), "publicKey of a P2PK address");
-  assert.equal(res[n + 10], null, "no public key in a P2S address");
+  assert.deepEqual(res.slice(n, n + 9), Array(9).fill("refused"), "bad hex, unknown type, trailing/short bytes, multi-key SigmaProp, Int VLQ over 32 bits, negative Coll length, out of range");
+  assert.deepEqual(res[n + 9], { type: "Byte", value: 1 }, "node register object");
+  assert.equal(res[n + 10], true, "Long extremes round-trip");
+  assert.equal(res[n + 11], hex.encode(key.publicKey), "publicKey of a P2PK address");
+  assert.equal(res[n + 12], null, "no public key in a P2S address");
+  // the 5-byte Int form (naive encoders) reads the same as the 10-byte sign-extended form sigmastate writes
+  assert.deepEqual(await new Promise((ok) => execFile("php", ["-r", `require "php/ErgoRegister.php"; echo json_encode([ErgoRegister::decode("04feffffff0f")["value"], ErgoRegister::decode("04ffffffff0f")["value"]]);`], (_, o) => ok(JSON.parse(o)))), [2147483647, -2147483648]);
 }
 
 node.close();

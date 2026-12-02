@@ -44,7 +44,7 @@ final class ErgoRegister
         $bin = hex2bin($hex);
         $pos = 1;
         $take = function (int $n) use ($bin, &$pos): string {
-            if ($pos + $n > strlen($bin)) throw new InvalidArgumentException('register too short');
+            if ($n < 0 || $pos + $n > strlen($bin)) throw new InvalidArgumentException('register too short'); // n < 0: a VLQ length with the sign bit
             $s = substr($bin, $pos, $n);
             $pos += $n;
             return $s;
@@ -58,7 +58,12 @@ final class ErgoRegister
             }
         };
         $unzig = fn (int $z) => (($z >> 1) & PHP_INT_MAX) ^ -($z & 1);
-        $unzig32 = fn (int $z) => (($z & 0xffffffff) >> 1) ^ -($z & 1); // low 32 bits: reads the 5- and 10-byte forms
+        // zigzag32 as sigmastate writes it: 32 bits, or their sign extension to 64 (10-byte form); anything else is not an Int
+        $unzig32 = function (int $z): int {
+            $hi = $z >> 32;
+            if (!($hi === 0 || ($hi === -1 && ($z & 0x80000000)))) throw new InvalidArgumentException('VLQ too long for a 32-bit value');
+            return (($z & 0xffffffff) >> 1) ^ -($z & 1);
+        };
         [$type, $value] = match (ord($bin[0])) {
             0x01 => ['Boolean', match (ord($take(1))) { 0 => false, 1 => true, default => throw new InvalidArgumentException('bad Boolean') }],
             0x02 => ['Byte', (ord($take(1)) ^ 0x80) - 0x80],

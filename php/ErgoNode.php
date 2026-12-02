@@ -34,6 +34,7 @@ final class ErgoNode
     public function boxes(string $address, ?int $limit = null, bool $newestFirst = false): array
     {
         $this->checkAddress($address);
+        if ($limit !== null && $limit < 1) throw new InvalidArgumentException("limit must be at least 1, got: $limit");
         $order = $newestFirst ? 'desc' : 'asc';
         $boxes = [];
         for ($offset = 0; ; $offset += $page) {

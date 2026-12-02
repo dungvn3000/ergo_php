@@ -21,6 +21,11 @@ const out = (o) => process.stdout.write(toJson(o) + "\n");
 
 // Node JSON has int64 values as plain numbers: keep unsafe integers as their source text (token amounts exceed 2^53)
 const parseJson = (text) => JSON.parse(text, (_, v, ctx) => (typeof v === "number" && !Number.isSafeInteger(v) && ctx?.source ? ctx.source : v));
+// parseJson needs JSON.parse source text (Node 21+, Bun): without it integers above 2^53 would be rounded silently
+if (JSON.parse("1", (_, v, ctx) => ctx?.source) !== "1") {
+  out({ error: `Node ${process.version} lacks JSON.parse source text: Node 22+ is required (token amounts above 2^53 would be rounded)` });
+  process.exit(1);
+}
 
 async function api(path, { body, ...init } = {}) {
   if (!NODES.length) throw new Error("ERGO_NODE_URL env is required on testnet");
