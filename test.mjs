@@ -258,6 +258,23 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   assert.equal(viaCli.status, "confirmed", "CLI skips a dead node too");
 }
 
+// ---- status with the tx's inputs: a not_found tx is dropped (inputs untouched: re-send) or in conflict (spent elsewhere)
+{
+  const box = node.fund(key.address.ergoTree, 50_000_000);
+  const a = (await dry("--box", box.boxId)).r; // signed, never submitted: as if dropped from the mempool
+  const both = async () => [(await cli("status", a.txId, "--box", box.boxId)).r, await (async () => {
+    return new Promise((ok) => execFile("php", ["-r", `require "php/ErgoNode.php"; echo json_encode((new ErgoNode("${node.url}"))->status("${a.txId}", ["${box.boxId}"]));`], (_, o) => ok(JSON.parse(o))));
+  })()];
+  for (const r of await both()) assert.deepEqual(r, { txId: a.txId, status: "dropped" }, "inputs untouched: dropped");
+  assert.equal((await cli("status", a.txId)).r.status, "not_found", "without inputs: not_found as before");
+  const b = (await cli("send", "--box", box.boxId, "--to", to, "--amount", "20000000")).r; // another tx spends the box
+  for (const r of await both()) assert.deepEqual(r, { txId: a.txId, status: "conflict", spentBy: null }, "spent by a pending tx");
+  node.mine();
+  for (const r of await both()) assert.deepEqual(r, { txId: a.txId, status: "conflict", spentBy: b.txId }, "spent in a block");
+  assert.equal((await cli("status", b.txId, "--box", box.boxId)).r.status, "confirmed");
+  assert.match((await cli("status", a.txId, "--box", "xyz")).r.error, /invalid --box id/);
+}
+
 // ---- ErgoRegister (PHP): same bytes as Fleet's serializer, and decode() reads them back
 {
   const cases = [

@@ -149,13 +149,27 @@ const commands = {
     return { address: a, boxes: await unspentBoxes(a) };
   },
 
-  // confirmed (in a block) | pending (in mempool) | not_found (never sent, or dropped from mempool)
+  // confirmed (in a block) | pending (in mempool) | not_found (never sent, or dropped from mempool).
+  // With --box <input id> (the tx's inputs, repeatable) a not_found tx is told apart: dropped (every input unspent, nothing
+  // spending them: safe to re-send) | conflict (another tx spent or is spending an input; spentBy once in a block).
   async status(o, [id]) {
     if (!isHex(id ?? "", 32)) throw new Error(`invalid tx id: ${id}`);
+    const inputs = (o.box ?? []).map((b) => (isHex(b, 32) ? b.toLowerCase() : fail(`invalid --box id: ${b}`)));
     const tx = await api(`/blockchain/transaction/byId/${id}`).catch(notFound);
     if (tx) return { txId: id, status: "confirmed", height: tx.inclusionHeight, confirmations: tx.numConfirmations };
     const pending = await api(`/transactions/unconfirmed/byTransactionId/${id}`).catch(notFound);
-    return { txId: id, status: pending ? "pending" : "not_found" };
+    if (pending) return { txId: id, status: "pending" };
+    for (const box of inputs) {
+      if (await api(`/utxo/withPool/byId/${box}`).catch(notFound)) {
+        // our tx is in no mempool, so a pending spender is someone else's tx
+        if (await api(`/transactions/unconfirmed/inputs/byBoxId/${box}`).catch(notFound)) return { txId: id, status: "conflict", spentBy: null };
+        continue;
+      }
+      const spentBy = (await api(`/blockchain/box/byId/${box}`).catch(notFound))?.spentTransactionId ?? null;
+      if (spentBy === id) return commands.status({}, [id]); // our tx got into a block meanwhile
+      return spentBy ? { txId: id, status: "conflict", spentBy } : { txId: id, status: "not_found" }; // box not visible (yet)
+    }
+    return { txId: id, status: inputs.length ? "dropped" : "not_found" };
   },
 
   async compile(o) {

@@ -66,6 +66,11 @@ node ergo-wallet.mjs boxes 9h...
 node ergo-wallet.mjs status <txId>
 # {"txId":"...","status":"confirmed","height":1927237,"confirmations":15}
 # confirmations = blocks AFTER the block containing the tx (0 = just included). To know if it is in a block, check status, not confirmations.
+# With the tx's inputs, a not_found tx is told apart (e.g. before re-sending a withdraw):
+node ergo-wallet.mjs status <txId> --box <inputBoxId> [--box ...]
+# {"status":"dropped"}                     every input unspent, nothing spending them: safe to re-send
+# {"status":"conflict","spentBy":"..."}    another tx spent an input (spentBy: null while that tx is still pending)
+# {"status":"not_found"}                   an input is not visible on the node (yet)
 
 # Send ERG from address index 0. --fee defaults to 1100000 (0.0011 ERG)
 ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to 9h... --amount 1000000000 [--fee 1100000] [--index 0] [--dry-run]
@@ -250,6 +255,7 @@ $w->balance('3W...');                         // ['nanoErgs'=>..., 'tokens'=>[..
 ErgoWallet::isValidAddress('9h...');          // true/false, offline check (checksum + mainnet); testnet: isValidAddress($a, 'testnet')
 $w->boxes('3W...');                           // [['boxId'=>..., 'value'=>..., 'assets'=>[...], ...], ...] unspent boxes
 $w->status($txId);                            // ['status'=>'confirmed'|'pending'|'not_found', 'height'=>..., 'confirmations'=>...]
+$w->status($txId, [$inputBoxId]);             // not_found becomes 'dropped' (re-send) or 'conflict' (+ 'spentBy')
 $tx = $w->send('3W...', '1000000000');        // ['txId'=>...]
 $w->send('3W...', null, tokens: ['03faf2...' => '100']);   // tokens only
 $w->send('3W...', '1000000000', dryRun: true);
@@ -340,7 +346,7 @@ so numbers larger than `PHP_INT_MAX` come back as strings.
 - `send` only spends boxes of one mnemonic (one or more `--index`); for inputs of other parties use `build --sign`.
 - `build --sign` signs only P2PK inputs of this wallet; inputs of a contract that reduces to this key are left unsigned.
 - Single-key signing: contracts that reduce to OR/AND of several keys (multisig, HeadsOrTails after `gameEnd`) can't be signed yet.
-- `status` = `not_found` doesn't distinguish "never sent" from "dropped from the mempool".
+- `status` without the tx's inputs cannot tell "never sent" from "dropped": pass them (`--box` / `$inputs`).
 
 ## License
 

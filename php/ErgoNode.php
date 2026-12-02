@@ -54,14 +54,30 @@ final class ErgoNode
             'unconfirmed' => ['nanoErgs' => $b['unconfirmed']['nanoErgs'], 'tokens' => $tokens($b['unconfirmed']['tokens'])]];
     }
 
-    /** Same as the CLI's `status`: confirmed (+ height, confirmations) | pending (in the mempool) | not_found. */
-    public function status(string $txId): array
+    /**
+     * Same as the CLI's `status`: confirmed (+ height, confirmations) | pending (in the mempool) | not_found.
+     * With $inputs (the tx's input box ids) a not_found tx is told apart: dropped (every input unspent and nothing
+     * spending them: safe to re-send) | conflict (another tx spent or is spending an input; 'spentBy' once in a block).
+     */
+    public function status(string $txId, array $inputs = []): array
     {
         if (!preg_match('/^[0-9a-fA-F]{64}$/', $txId)) throw new RuntimeException("invalid tx id: $txId");
         if ($tx = $this->get("/blockchain/transaction/byId/$txId")) {
             return ['txId' => $txId, 'status' => 'confirmed', 'height' => $tx['inclusionHeight'], 'confirmations' => $tx['numConfirmations']];
         }
-        return ['txId' => $txId, 'status' => $this->get("/transactions/unconfirmed/byTransactionId/$txId") ? 'pending' : 'not_found'];
+        if ($this->get("/transactions/unconfirmed/byTransactionId/$txId")) return ['txId' => $txId, 'status' => 'pending'];
+        foreach ($inputs as $box) {
+            if (!preg_match('/^[0-9a-fA-F]{64}$/', $box)) throw new RuntimeException("invalid input box id: $box");
+            if ($this->get("/utxo/withPool/byId/$box") !== null) {
+                // our tx is in no mempool, so a pending spender is someone else's tx
+                if ($this->get("/transactions/unconfirmed/inputs/byBoxId/$box") !== null) return ['txId' => $txId, 'status' => 'conflict', 'spentBy' => null];
+                continue;
+            }
+            $spentBy = $this->get("/blockchain/box/byId/$box")['spentTransactionId'] ?? null;
+            if ($spentBy === $txId) return $this->status($txId); // our tx got into a block meanwhile
+            return $spentBy !== null ? ['txId' => $txId, 'status' => 'conflict', 'spentBy' => $spentBy] : ['txId' => $txId, 'status' => 'not_found']; // box not visible (yet)
+        }
+        return ['txId' => $txId, 'status' => $inputs ? 'dropped' : 'not_found'];
     }
 
     private function checkAddress(string $address): void

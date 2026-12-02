@@ -12,7 +12,6 @@ Cập nhật: 2026-12-02
 
 - [ ] **Ký contract OR/AND, multisig**: Fleet `Prover` chỉ ký một khoá đơn. Cần khi contract rút gọn thành nhiều key (vd. người thắng HeadsOrTails rút sau `gameEnd`, xem test F trong `test-headsortails.mjs`). Hướng: prover của sigmastate-js (đã có trong project), cần 10 block header thật từ node.
 - [ ] **Gửi token trên mainnet**: đã có test offline, chưa thử thật (ví test không có token).
-- [ ] **`status` = `not_found`** không phân biệt "chưa từng gửi" với "đã bị loại khỏi mempool".
 
 ## Dọn dẹp
 
@@ -26,6 +25,7 @@ Cập nhật: 2026-12-02
 - [x] PHP: `ErgoWallet` (wrapper, `toNano`/`fromNano`, `blake2b256`), `HeadsOrTails`
 - [x] Contract đã chạy trên mainnet: TimeLock, PinLock, HeadsOrTails (một ván đầy đủ), gửi nối tiếp qua mempool
 - [x] Test (không cần mạng): `test.mjs`, `php/test-ergowallet.php`, `test-headsortails.mjs` với `fake-node.mjs` (mempool + xác minh sigmastate)
+- [x] `status` kèm input của tx (`--box` / `$inputs`): `dropped` (gửi lại an toàn) / `conflict` (+ `spentBy`)
 - [x] `ErgoRegister` (PHP): mã hoá/giải mã register (Boolean, Byte, Short, Int, Long, Coll[Byte], GroupElement, SigmaProp 1 khoá), khớp Fleet; `ErgoWallet::publicKey()`
 - [x] **Node dự phòng**: `ERGO_NODE_URL` nhận nhiều URL (dấu phẩy), node chết / timeout / 5xx thì chuyển node kế (CLI + PHP)
 - [x] `ErgoNode` (PHP, curl): đọc node không cần CLI; `ErgoWallet::boxes/balance/status` dùng nó

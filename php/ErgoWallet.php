@@ -100,8 +100,11 @@ final class ErgoWallet
     /** Unspent boxes of $address (mempool-aware): [['boxId'=>.., 'value'=>.., 'assets'=>[..], 'additionalRegisters'=>[..], ..], ..] */
     public function boxes(string $address): array { return $this->node()->boxes($address); }
 
-    /** ['status' => 'confirmed'|'pending'|'not_found', 'height' => .., 'confirmations' => ..] (height/confirmations only when confirmed) */
-    public function status(string $txId): array { return $this->node()->status($txId); }
+    /**
+     * ['status' => 'confirmed'|'pending'|'not_found', 'height' => .., 'confirmations' => ..] (height/confirmations only when confirmed).
+     * $inputs = the tx's input box ids: not_found becomes 'dropped' (safe to re-send) or 'conflict' (+ 'spentBy'), see ErgoNode::status().
+     */
+    public function status(string $txId, array $inputs = []): array { return $this->node()->status($txId, $inputs); }
 
     /**
      * Compile ErgoScript to ergoTree + P2S address.
