@@ -185,14 +185,18 @@ final class ErgoWallet
         // array command = no shell, no injection
         // compiled binary (no extension / .exe) runs directly; scripts run through the interpreter
         $cmd = in_array(pathinfo($this->script, PATHINFO_EXTENSION), ['', 'exe'], true) ? [$this->script] : [$this->node, $this->script];
-        $proc = proc_open([...$cmd, ...$args], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
-        if (!is_resource($proc)) throw new RuntimeException('cannot start node');
-        fwrite($pipes[0], $stdin ?? '');
+        // stderr goes to a temp file, not a pipe: a full stderr pipe (64 KB) would block the CLI while we wait on stdout
+        $errFile = tmpfile() ?: throw new RuntimeException('cannot create a temp file for stderr');
+        $proc = proc_open([...$cmd, ...$args], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => $errFile], $pipes, null, $env);
+        if (!is_resource($proc)) { fclose($errFile); throw new RuntimeException('cannot start node'); }
+        fwrite($pipes[0], $stdin ?? ''); // the CLI reads all of stdin before writing anything
         fclose($pipes[0]);
         $out = stream_get_contents($pipes[1]);
-        $err = stream_get_contents($pipes[2]);
-        fclose($pipes[1]); fclose($pipes[2]);
+        fclose($pipes[1]);
         $code = proc_close($proc);
+        rewind($errFile);
+        $err = substr((string) stream_get_contents($errFile), 0, 2000); // enough for an error message
+        fclose($errFile);
 
         // JSON_BIGINT_AS_STRING: nanoERG amounts can exceed PHP_INT_MAX for tokens
         $data = json_decode($out, $assoc, 512, JSON_BIGINT_AS_STRING);

@@ -3,6 +3,8 @@
 $mode = getenv('FAKE') ?: 'echo';
 if ($mode === 'error') { echo json_encode(['error' => 'boom']), "\n"; exit(1); }
 if ($mode === 'garbage') { echo "not json\n"; exit(0); }
+if ($mode === 'stderr') { fwrite(STDERR, str_repeat('warning ', 50000)); echo json_encode(['ok' => true]), "\n"; exit(0); } // 400 KB before stdout
+if ($mode === 'garbage-stderr') { fwrite(STDERR, "node: boom\n"); echo "not json\n"; exit(1); }
 if ($mode === 'exit2') { echo json_encode(['ok' => true]), "\n"; exit(2); }
 if (($argv[1] ?? '') === 'new') { echo json_encode(['mnemonic' => implode(' ', array_slice($argv, 1)), 'address' => '9new']), "\n"; exit(0); }
 if ($mode === 'bigint') { echo '{"nanoErgs":92233720368547758071}', "\n"; exit(0); }

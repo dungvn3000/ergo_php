@@ -114,6 +114,8 @@ $eq([$r['args'], $r['bin']], ['compile --script x', true], 'binary runs directly
 $mode('error');   $throws(fn () => $fake()->compile('x'), 'cli error', RuntimeException::class, 'boom');
 $mode('exit2');   $throws(fn () => $fake()->compile('x'), 'non-zero exit', RuntimeException::class, 'exit 2');
 $mode('garbage'); $throws(fn () => $fake()->compile('x'), 'bad output', RuntimeException::class, 'bad output');
+$mode('stderr');  $eq($fake()->compile('x')['ok'], true, 'lots of stderr before stdout: no deadlock');
+$mode('garbage-stderr'); $throws(fn () => $fake()->compile('x'), 'stderr in the error', RuntimeException::class, 'node: boom');
 $throws(fn () => (new ErgoWallet('/nonexistent.mjs', node: PHP_BINARY))->compile('x'), 'missing script', RuntimeException::class);
 // big numbers stay exact
 $mode('bigint');  $eq($fake()->compile('x')['nanoErgs'], '92233720368547758071', 'bigint as string');
