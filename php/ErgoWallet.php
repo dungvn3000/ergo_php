@@ -5,7 +5,7 @@ final class ErgoWallet
 {
     public function __construct(
         private string $script,              // absolute path to ergo-wallet.mjs, or the compiled binary (dist/ergo-wallet)
-        private ?string $mnemonic = null,
+        private ?string $mnemonic = null,    // null = ERGO_MNEMONIC of this process's env, if set (a wallet meant to only read should run where it is not)
         private string $network = 'mainnet', // or 'testnet'
         private string $node = 'node',
         private ?string $nodeUrl = null,     // Ergo node API (isExplorer=true), comma-separated for failover; null = ERGO_NODE_URL env, else mainnet https://sv1.erg.vn
@@ -179,7 +179,7 @@ final class ErgoWallet
     {
         $env = getenv();
         $env['ERGO_NETWORK'] = $this->network; // the constructor's network wins over the parent env
-        if ($this->mnemonic !== null) $env['ERGO_MNEMONIC'] = $this->mnemonic;
+        if ($this->mnemonic !== null) $env['ERGO_MNEMONIC'] = $this->mnemonic; // else the parent's ERGO_MNEMONIC (if any) is inherited, like ERGO_NODE_URL
         if ($this->nodeUrl !== null) $env['ERGO_NODE_URL'] = $this->nodeUrl;
 
         // array command = no shell, no injection
