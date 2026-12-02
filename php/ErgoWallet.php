@@ -133,6 +133,15 @@ final class ErgoWallet
         return $this->run($args, json_encode($spec, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), !$objects);
     }
 
+    /** Send everything (all ERG minus fee + all tokens) of address $index (or several: [0, 1]) to $to. */
+    public function sendAll(string $to, ?string $fee = null, int|array $index = 0, bool $dryRun = false): array
+    {
+        $args = ['send', ...self::indexArgs($index), '--to', $to, '--all'];
+        if ($fee !== null) array_push($args, '--fee', $fee);
+        if ($dryRun) $args[] = '--dry-run';
+        return $this->run($args);
+    }
+
     /**
      * $amount/$fee in nanoERG as numeric strings (1 ERG = 1000000000); null $amount with tokens = min box value.
      * $tokens: [tokenId => amount (raw units, no decimals)]
@@ -143,15 +152,6 @@ final class ErgoWallet
      *        null when there are $outs (e.g. split a wallet: send(null, null, outs: [[$me, '1000000000'], [$me, '1000000000']])).
      *        Result 'outBoxIds' lists their box ids in the same order.
      */
-    /** Send everything (all ERG minus fee + all tokens) of address $index (or several: [0, 1]) to $to. */
-    public function sendAll(string $to, ?string $fee = null, int|array $index = 0, bool $dryRun = false): array
-    {
-        $args = ['send', ...self::indexArgs($index), '--to', $to, '--all'];
-        if ($fee !== null) array_push($args, '--fee', $fee);
-        if ($dryRun) $args[] = '--dry-run';
-        return $this->run($args);
-    }
-
     public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int|array $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false, array $outs = []): array
     {
         $args = ['send', ...self::indexArgs($index)];
@@ -177,8 +177,8 @@ final class ErgoWallet
 
     private function run(array $args, ?string $stdin = null, bool $assoc = true): array|object
     {
-        $env = getenv() + ['ERGO_NETWORK' => $this->network];
-        $env['ERGO_NETWORK'] = $this->network;
+        $env = getenv();
+        $env['ERGO_NETWORK'] = $this->network; // the constructor's network wins over the parent env
         if ($this->mnemonic !== null) $env['ERGO_MNEMONIC'] = $this->mnemonic;
         if ($this->nodeUrl !== null) $env['ERGO_NODE_URL'] = $this->nodeUrl;
 
