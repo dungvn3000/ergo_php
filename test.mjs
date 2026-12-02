@@ -187,6 +187,45 @@ assert.ok(r.tx, r.error);
 assert.ok(valid(r.tx), "box ids recomputed from exact amounts must match");
 assert.equal(r.tx.outputs.flatMap((o) => o.assets).filter((a) => a.tokenId === BIGTOKEN).map((a) => String(a.amount)).sort().join(), ["1", "9000000000000000000"].sort().join());
 
+// ---- build --sign: multi-party tx, only our inputs signed, the other party completes it
+{
+  const otherKey = ErgoHDKey.fromMnemonicSync(generateMnemonic(160), { passphrase: "" }).deriveChild(0);
+  const other = otherKey.address.encode();
+  const mineBox = node.fund(key.address.ergoTree, 2_000_000_000), theirBox = node.fund(otherKey.address.ergoTree, 1_500_000_000);
+  const build = (stdin, ...args) => new Promise((ok) => {
+    const p = execFile(BIN, [...PRE, "build", ...args], { env }, (err, out) => ok({ code: err?.code ?? 0, out, r: JSON.parse(out) }));
+    p.stdin.end(typeof stdin === "string" ? stdin : JSON.stringify(stdin));
+  });
+  const spec = (R4) => ({ inputs: [theirBox, mineBox], outputs: [{ address: to, value: "3000000000", registers: { R4, R5: `pk:${other}` } }], fee: 1_100_000, changeAddress: other });
+  let b = await build([spec("hex:0201"), spec("hex:0200")], "--sign");
+  assert.equal(b.code, 0, b.out);
+  assert.equal(b.r.txs.length, 2, "an array builds every spec in one call");
+  const [head, tail] = b.r.txs;
+  assert.deepEqual(head.unsigned.inputs.map((i) => i.boxId), [theirBox.boxId, mineBox.boxId], "inputs keep the given order");
+  assert.deepEqual([head.signedInputs, head.otherInputs], [[1], [0]]);
+  assert.equal(head.signed.inputs[0].spendingProof.proofBytes, "", "the other party's input is left unsigned");
+  assert.equal(head.unsigned.outputs[0].additionalRegisters.R4, "0201");
+  assert.equal(tail.unsigned.outputs[0].additionalRegisters.R4, "0200");
+  assert.equal(head.outputBoxIds[0], head.signed.outputs[0].boxId);
+  assert.match(b.out, /"value":"\d+"/, "EIP-12 values stay strings");
+  assert.doesNotMatch(b.out, /"(additionalRegisters|extension)":\[\]/, "empty maps stay {}");
+  // the other party signs its input (Nautilus sign_tx_inputs stand-in) and the tx verifies
+  const { Prover } = await import("@fleet-sdk/wallet");
+  const theirs = new Prover().signTransaction(head.unsigned, [otherKey]);
+  const full = { ...head.signed, inputs: head.signed.inputs.map((inp, n) => (n === 0 ? theirs.inputs[0] : inp)) };
+  assert.ok(valid(full), "completed multi-party tx verifies");
+  assert.equal(theirs.id, head.txId, "tx id does not depend on proofs");
+
+  b = await build(spec("hex:0201")); // no --sign: unsigned only
+  assert.ok(b.r.unsigned && !b.r.signed, b.out);
+  assert.equal(b.r.unsigned.outputs[0].creationHeight, node.height, "height from the node when the spec has none");
+  b = await build({ ...spec("hex:0201"), inputs: [theirBox], outputs: [{ address: to, value: "1000000000" }] }, "--sign");
+  assert.match(b.r.error, /no input belongs to this wallet/);
+  b = await build({ ...spec("hex:0201"), outputs: [{ address: to, value: "9000000000" }] }, "--sign");
+  assert.match(b.r.error ?? "", /Insufficient inputs/i);
+  assert.match((await build("")).r.error, /JSON tx spec on stdin/);
+}
+
 // ---- new: word count by strength, clear error on bad strength
 assert.equal((await cli("new")).r.mnemonic.split(" ").length, 15);
 assert.equal((await cli("new", "--strength", "256")).r.mnemonic.split(" ").length, 24);

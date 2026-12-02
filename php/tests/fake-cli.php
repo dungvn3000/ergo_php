@@ -13,4 +13,6 @@ echo json_encode([
     'nodeUrl' => getenv('ERGO_NODE_URL'),
     'addresses' => [['index' => 0, 'address' => '9fake']],
     'boxes' => [array_slice($argv, 1)],
+    'stdin' => stream_get_contents(STDIN),
+    'empty' => new stdClass(),
 ]), "\n";

@@ -217,16 +217,64 @@ const commands = {
     const res = await api(`/transactions`, { body: toJson(signed) }); // node answers with the tx id as a JSON string
     return { ...result, txId: typeof res === "string" ? res : signed.id };
   },
+
+  // Multi-party tx from a JSON spec on stdin (one object, or an array to build several in one call), never submitted:
+  // {height?, inputs: [box], dataInputs?: [box], outputs: [{address, value, registers?: {R4: "type:value"}, assets?: [{tokenId, amount}]}], fee?, changeAddress}
+  // Every input is spent, in the given order. --sign signs the inputs locked by this wallet's P2PK addresses (--index)
+  // and leaves the others with an empty proof, for their owner to sign (e.g. Nautilus sign_tx_inputs).
+  async build(o) {
+    let text = "";
+    for await (const chunk of process.stdin) text += chunk;
+    const parsed = text.trim() ? JSON.parse(text) : fail("build needs a JSON tx spec on stdin");
+    const specs = [parsed].flat();
+    const keys = o.sign ? [...new Set(o.index ?? ["0"])].map((i) => (/^\d+$/.test(i) ? rootKey().deriveChild(Number(i)) : fail(`invalid --index: ${i}`))) : [];
+    const mine = new Set(keys.map((k) => k.address.ergoTree));
+    const height = specs.some((s) => s.height === undefined) ? (await api(`/info`)).fullHeight : undefined;
+    const box = (b) => toBox({ ...b, assets: b.assets ?? [] });
+    const txs = specs.map((s) => {
+      if (!s.inputs?.length) throw new Error("spec needs inputs");
+      if (!s.outputs?.length) throw new Error("spec needs outputs");
+      const inputs = s.inputs.map(box);
+      const outputs = s.outputs.map((x) => {
+        const regs = Object.entries(x.registers ?? {}).map(([r, v]) => (/^R[4-9]$/.test(r) ? parseConst(`${r}=${v}`) : fail(`bad register name: ${r}`)));
+        return new OutputBuilder(nano(String(x.value), "value"), checkAddress(x.address ?? ""))
+          .addTokens((x.assets ?? []).map((t) => parseToken(`${t.tokenId}:${t.amount}`)))
+          .setAdditionalRegisters(Object.fromEntries(regs));
+      });
+      const unsigned = new TransactionBuilder(s.height ?? height)
+        .from(inputs, { ensureInclusion: true })
+        .withDataFrom((s.dataInputs ?? []).map(box))
+        .to(outputs)
+        .sendChangeTo(checkAddress(s.changeAddress ?? ""))
+        .payFee(s.fee === undefined ? RECOMMENDED_MIN_FEE_VALUE : nano(String(s.fee), "fee"))
+        .build()
+        .toEIP12Object();
+      // contracts may check INPUTS(i): the order the caller gave must hold
+      if (unsigned.inputs.map((i) => i.boxId).join() !== inputs.map((i) => i.boxId).join()) throw new Error("input order changed while building");
+      const signedInputs = unsigned.inputs.flatMap((i, n) => (mine.has(i.ergoTree) ? [n] : []));
+      const res = { unsigned, signedInputs, otherInputs: unsigned.inputs.flatMap((_, n) => (signedInputs.includes(n) ? [] : [n])) };
+      if (!o.sign) return res;
+      if (!signedInputs.length) throw new Error("no input belongs to this wallet");
+      // Prover signs every input with these keys; only the proofs of our own inputs are valid, the others are blanked
+      const signed = new Prover().signTransaction(unsigned, keys);
+      signed.inputs = signed.inputs.map((inp, n) => (signedInputs.includes(n) ? inp : { ...inp, spendingProof: { proofBytes: "", extension: {} } }));
+      return { ...res, txId: signed.id, outputBoxIds: signed.outputs.map((b) => b.boxId), signed };
+    });
+    // EIP-12 objects keep value/amount as strings (what dApp connectors expect), unlike the node-bound txs of `send`
+    process.stdout.write(JSON.stringify(Array.isArray(parsed) ? { txs } : txs[0], (_, v) => (typeof v === "bigint" ? String(v) : v)) + "\n");
+    return null;
+  },
 };
 
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { index: { type: "string", multiple: true }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, out: { type: "string", multiple: true }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" } },
+    options: { index: { type: "string", multiple: true }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, out: { type: "string", multiple: true }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" }, sign: { type: "boolean" } },
   });
   const [cmd, ...rest] = positionals;
-  if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|boxes|status|compile|send> [options]`);
-  out(await commands[cmd](values, rest));
+  if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|boxes|status|compile|send|build> [options]`);
+  const result = await commands[cmd](values, rest);
+  if (result !== null) out(result); // build writes its own output
 } catch (e) {
   out({ error: e.message });
   process.exit(1);

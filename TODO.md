@@ -27,5 +27,6 @@ Cập nhật: 2026-11-29
 - [x] PHP: `ErgoWallet` (wrapper, `toNano`/`fromNano`, `blake2b256`), `HeadsOrTails`
 - [x] Contract đã chạy trên mainnet: TimeLock, PinLock, HeadsOrTails (một ván đầy đủ), gửi nối tiếp qua mempool
 - [x] Test (không cần mạng): `test.mjs`, `php/test-ergowallet.php`, `test-headsortails.mjs` với `fake-node.mjs` (mempool + xác minh sigmastate)
+- [x] `build --sign`: tx nhiều bên (spec JSON qua stdin, chỉ ký input P2PK của ví mình), PHP `ErgoWallet::build()`; ErgoFlip dùng thay `bin/house-offer.mjs`
 - [x] Build 1 file bằng Bun: `npm run build`, `npm run build:linux`, `npm run test:bin`
 - [x] `new` dùng CSPRNG (`crypto.getRandomValues`), tối thiểu 128 bit; `--strength` sai báo lỗi rõ ràng

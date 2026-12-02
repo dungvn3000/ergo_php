@@ -138,6 +138,29 @@ ERGO_MNEMONIC="..." node ergo-wallet.mjs send --box <boxId> --to <your address> 
 PinLock is **not safe** for real money: the hash is public on chain, so a 4-digit PIN is brute-forced instantly;
 and once the withdraw tx hits the mempool anyone can see the PIN and front-run it to take the box.
 
+### Multi-party transactions (`build`)
+
+`build` makes a tx whose inputs belong to several parties, e.g. a game where the house and a player each put in a
+stake. The spec comes as JSON on stdin (an array builds several txs in one call, returned as `{"txs":[...]}`);
+nothing is submitted. Every input is spent, in the given order. With `--sign` the inputs of this wallet's P2PK
+addresses (`--index`, default 0) are signed and the others keep an empty proof, for their owner to sign
+(Nautilus `sign_tx_inputs`), so the tx is final only once every party signed.
+
+```bash
+echo '{
+  "inputs": [<box>, <box>],                     # node boxes (as from `boxes`), any owner
+  "outputs": [{"address": "<P2S>", "value": "20000000", "registers": {"R4": "hex:0201", "R7": "pk:9h..."}}],
+  "fee": 1100000, "changeAddress": "9h...",     # change of the inputs not used by outputs + fee
+  "height": 1929000                             # optional, else the node's
+}' | ERGO_MNEMONIC="..." node ergo-wallet.mjs build --sign
+# {"unsigned":{...EIP-12...},"signedInputs":[0],"otherInputs":[1],"txId":"...","outputBoxIds":[...],"signed":{...}}
+```
+
+Outputs keep the given order (`outputBoxIds[0]` = first output), then change and fee. Values in the result stay
+strings (EIP-12), and empty maps stay `{}`. Registers take the same `type:value` as `--reg`; outputs may carry
+`assets: [{tokenId, amount}]`, and `dataInputs: [box]` adds data inputs. The tx id does not depend on proofs, so
+`txId` is final before the other party signs.
+
 ### HeadsOrTails example (2 players)
 
 Contracts in [ergo-fleet-sdk-example/HeadsOrTails](https://github.com/dungvn3000/ergo-fleet-sdk-example/tree/main/HeadsOrTails).
@@ -235,6 +258,10 @@ $w->send('3W...', '1000000000', index: [0, 1]); // spend boxes of index 0 and 1 
 $w->sendAll('3W...', index: [0, 1, 2]);       // sweep several addresses into one
 $w->send(null, null, outs: [['3W...', '1050000000'], ['3W...', '1050000000']]); // several outputs in one tx (split a wallet); ['outBoxIds' => [...]]
 
+// Multi-party tx: only our inputs signed; $objects keeps {} for a dApp connector (see `build` above)
+$r = $w->build(['inputs' => [$myBox, $theirBox], 'outputs' => [['address' => $p2s, 'value' => '20000000']], 'changeAddress' => $them], sign: true, objects: true);
+$r->signed;                                   // send to the other party (Nautilus sign_tx_inputs on $r->otherInputs)
+
 // Time-lock contract
 $c = $w->compile('ownerPK && HEIGHT > deadline', ['ownerPK' => 'pk:3W...', 'deadline' => 'int:1500000']);
 $dep = $w->send($c['address'], '10000000');   // deposit
@@ -266,7 +293,8 @@ so numbers larger than `PHP_INT_MAX` come back as strings.
 
 ## Current limitations
 
-- `send` only spends boxes of one mnemonic (one or more `--index`); combining wallets of different mnemonics needs multi-party signing.
+- `send` only spends boxes of one mnemonic (one or more `--index`); for inputs of other parties use `build --sign`.
+- `build --sign` signs only P2PK inputs of this wallet; inputs of a contract that reduces to this key are left unsigned.
 - Single-key signing: contracts that reduce to OR/AND of several keys (multisig, HeadsOrTails after `gameEnd`) can't be signed yet.
 - `status` = `not_found` doesn't distinguish "never sent" from "dropped from the mempool".
 

@@ -95,6 +95,22 @@ final class ErgoWallet
     }
 
     /**
+     * Multi-party tx, never submitted. $spec: ['inputs' => [box, ...], 'outputs' => [['address' => ..., 'value' => nanoERG,
+     * 'registers' => ['R4' => 'hex:0201', ...] (same types as compile()), 'assets' => [['tokenId' => ..., 'amount' => ...]]]],
+     * 'changeAddress' => ..., 'fee' => nanoERG (optional), 'height' => n (optional, else the node's), 'dataInputs' => [box]].
+     * A list of specs builds them all in one call and returns ['txs' => [...]]. Every input is spent, in the given order.
+     * $sign: sign the inputs of this wallet's P2PK address(es) $index; the others get an empty proof for their owner.
+     * Result per tx: unsigned (EIP-12), signedInputs, otherInputs, and with $sign: txId, outputBoxIds, signed.
+     * $objects: decode as stdClass, so empty maps (registers, extension) stay {} when re-encoded for a dApp connector.
+     */
+    public function build(array $spec, bool $sign = false, int|array $index = 0, bool $objects = false): array|object
+    {
+        $args = ['build', ...self::indexArgs($index)];
+        if ($sign) $args[] = '--sign';
+        return $this->run($args, json_encode($spec, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), !$objects);
+    }
+
+    /**
      * $amount/$fee in nanoERG as numeric strings (1 ERG = 1000000000); null $amount with tokens = min box value.
      * $tokens: [tokenId => amount (raw units, no decimals)]
      * $boxes: box ids to spend (e.g. contract boxes); with $to = null they are swept back to own address.
@@ -136,7 +152,7 @@ final class ErgoWallet
         return $args;
     }
 
-    private function run(array $args): array
+    private function run(array $args, ?string $stdin = null, bool $assoc = true): array|object
     {
         $env = getenv() + ['ERGO_NETWORK' => $this->network];
         $env['ERGO_NETWORK'] = $this->network;
@@ -146,17 +162,20 @@ final class ErgoWallet
         // array command = no shell, no injection
         // compiled binary (no extension / .exe) runs directly; scripts run through the interpreter
         $cmd = in_array(pathinfo($this->script, PATHINFO_EXTENSION), ['', 'exe'], true) ? [$this->script] : [$this->node, $this->script];
-        $proc = proc_open([...$cmd, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        $proc = proc_open([...$cmd, ...$args], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
         if (!is_resource($proc)) throw new RuntimeException('cannot start node');
+        fwrite($pipes[0], $stdin ?? '');
+        fclose($pipes[0]);
         $out = stream_get_contents($pipes[1]);
         $err = stream_get_contents($pipes[2]);
         fclose($pipes[1]); fclose($pipes[2]);
         $code = proc_close($proc);
 
         // JSON_BIGINT_AS_STRING: nanoERG amounts can exceed PHP_INT_MAX for tokens
-        $data = json_decode($out, true, 512, JSON_BIGINT_AS_STRING);
-        if (!is_array($data)) throw new RuntimeException("ergo-wallet bad output (exit $code): $out $err");
-        if ($code !== 0 || isset($data['error'])) throw new RuntimeException($data['error'] ?? "exit $code");
+        $data = json_decode($out, $assoc, 512, JSON_BIGINT_AS_STRING);
+        if (!is_array($data) && !is_object($data)) throw new RuntimeException("ergo-wallet bad output (exit $code): $out $err");
+        $error = is_array($data) ? $data['error'] ?? null : $data->error ?? null;
+        if ($code !== 0 || $error !== null) throw new RuntimeException($error ?? "exit $code");
         return $data;
     }
 }

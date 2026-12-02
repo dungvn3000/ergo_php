@@ -70,6 +70,13 @@ $eq(json_encode($fake()->send(null, null, outs: [['9me', '1000'], ['9me', '1000'
 $r = $fake()->send(null, null, boxes: ['b']);
 $eq(json_encode($r['args']), json_encode(['send', '--index', '0', '--box', 'b']), 'send sweep args');
 
+// build: spec on stdin, --sign + indexes in args; $objects keeps {} as stdClass
+$r = $fake()->build(['inputs' => [['boxId' => 'b']], 'changeAddress' => '9me'], true, [0, 1]);
+$eq(json_encode($r['args']), json_encode(['build', '--index', '0', '--index', '1', '--sign']), 'build args');
+$eq($r['stdin'], '{"inputs":[{"boxId":"b"}],"changeAddress":"9me"}', 'build spec on stdin');
+$eq(json_encode($fake()->build([['inputs' => []]], objects: true)->empty), '{}', 'build objects keeps {}');
+$eq($fake()->build([])['args'], ['build', '--index', '0'], 'build unsigned');
+
 // compile / balance / addresses
 $r = $fake()->compile('pk && HEIGHT > d', ['pk' => 'pk:9x', 'd' => 'int:5']);
 $eq(json_encode($r['args']), json_encode(['compile', '--script', 'pk && HEIGHT > d', '--const', 'pk=pk:9x', '--const', 'd=int:5']), 'compile args');
