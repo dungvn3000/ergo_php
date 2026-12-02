@@ -38,7 +38,8 @@ final class ErgoNode
         $boxes = [];
         for ($offset = 0; ; $offset += $page) {
             $page = min(500, $limit === null ? 500 : $limit - count($boxes));
-            $got = $this->post("/blockchain/box/unspent/byAddress?offset=$offset&limit=$page&sortDirection=$order&includeUnconfirmed=true&excludeMempoolSpent=true", $address) ?? [];
+            $got = $this->post("/blockchain/box/unspent/byAddress?offset=$offset&limit=$page&sortDirection=$order&includeUnconfirmed=true&excludeMempoolSpent=true", $address)
+                ?? throw self::noIndex(); // a 404 here is a node without the index, not an empty address
             array_push($boxes, ...$got);
             if (count($got) < $page || ($limit !== null && count($boxes) >= $limit)) return $boxes;
         }
@@ -48,7 +49,7 @@ final class ErgoNode
     public function balance(string $address): array
     {
         $this->checkAddress($address);
-        $b = $this->post('/blockchain/balance', $address);
+        $b = $this->post('/blockchain/balance', $address) ?? throw self::noIndex();
         $tokens = fn (array $ts) => array_map(fn ($t) => ['tokenId' => $t['tokenId'], 'amount' => $t['amount'], 'name' => $t['name'] ?? null, 'decimals' => $t['decimals'] ?? null], $ts);
         return ['address' => $address, 'nanoErgs' => $b['confirmed']['nanoErgs'], 'tokens' => $tokens($b['confirmed']['tokens']),
             'unconfirmed' => ['nanoErgs' => $b['unconfirmed']['nanoErgs'], 'tokens' => $tokens($b['unconfirmed']['tokens'])]];
@@ -78,6 +79,11 @@ final class ErgoNode
             return $spentBy !== null ? ['txId' => $txId, 'status' => 'conflict', 'spentBy' => $spentBy] : ['txId' => $txId, 'status' => 'not_found']; // box not visible (yet)
         }
         return ['txId' => $txId, 'status' => $inputs ? 'dropped' : 'not_found'];
+    }
+
+    private static function noIndex(): RuntimeException
+    {
+        return new RuntimeException('node 404 on /blockchain: the node needs the extra index (isExplorer = true)');
     }
 
     private function checkAddress(string $address): void

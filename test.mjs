@@ -1,6 +1,7 @@
 // CLI self-check against fake-node.mjs (node API + mempool + sigmastate verification). Run: node test.mjs
 import assert from "node:assert";
 import { execFile } from "node:child_process";
+import { createServer } from "node:http";
 import { ErgoHDKey, generateMnemonic } from "@fleet-sdk/wallet";
 import { compile } from "@fleet-sdk/compiler";
 import { SInt, SLong, SShort, SByte, SBool, SColl, SSigmaProp, SGroupElement } from "@fleet-sdk/serializer";
@@ -264,6 +265,14 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   assert.match((await php(`$n->boxes("xyz")`)).error, /invalid address/);
   assert.equal(await php(`$n->height()`, `${DEAD}, ${node.url}`), node.height, "a dead node is skipped");
   assert.match((await php(`$n->height()`, DEAD)).error, /no Ergo node answered/);
+  // a node without the extra index answers 404 on /blockchain: an error, not an empty wallet
+  const noIndex = createServer((_, res) => { res.statusCode = 404; res.end("{}"); });
+  await new Promise((ok) => noIndex.listen(0, "127.0.0.1", ok));
+  const noIndexUrl = `http://127.0.0.1:${noIndex.address().port}`;
+  for (const call of [`$n->boxes("${me}")`, `$n->boxes("${me}", 5, true)`, `$n->balance("${me}")`]) {
+    assert.match((await php(call, noIndexUrl)).error ?? "", /extra index/, call);
+  }
+  noIndex.close();
   const viaCli = await new Promise((ok) => execFile(BIN, [...PRE, "status", s1.r.txId], { env: { ...env, ERGO_NODE_URL: `${DEAD},${node.url}` } }, (_, o) => ok(JSON.parse(o))));
   assert.equal(viaCli.status, "confirmed", "CLI skips a dead node too");
 }
