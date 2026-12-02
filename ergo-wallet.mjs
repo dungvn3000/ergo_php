@@ -69,7 +69,9 @@ function rootKey() {
 const addr = (key) => key.address.encode(network);
 
 function checkAddress(a) {
-  if (!ErgoAddress.validate(a)) throw new Error(`invalid address: ${a}`);
+  let ok = false;
+  try { ok = ErgoAddress.validate(a); } catch {} // Fleet throws on non-base58 letters instead of returning false
+  if (!ok) throw new Error(`invalid address: ${a}`);
   if (ErgoAddress.getNetworkType(a) !== network) throw new Error(`address is not ${testnet ? "testnet" : "mainnet"}: ${a}`);
   return a;
 }
@@ -91,10 +93,10 @@ function parseConst(c) {
   if (!m) fail();
   const [, name, type, v] = m;
   if (type === "int") return /^-?\d+$/.test(v) && (Number(v) | 0) === Number(v) ? [name, SInt(Number(v))] : fail();
-  if (type === "long") return /^-?\d+$/.test(v) ? [name, SLong(BigInt(v))] : fail();
+  if (type === "long") return /^-?\d+$/.test(v) && BigInt.asIntN(64, BigInt(v)) === BigInt(v) ? [name, SLong(BigInt(v))] : fail(); // int64 only
   if (type === "pk") {
-    // address or 33-byte compressed pubkey hex
-    const pk = isHex(v, 33) ? v : ErgoAddress.decode(checkAddress(v)).getPublicKeys()[0];
+    // address or 33-byte compressed pubkey hex (02/03 prefix); anything else is read as an address and refused if it is not one
+    const pk = /^0[23][0-9a-fA-F]{64}$/.test(v) ? v : ErgoAddress.decode(checkAddress(v)).getPublicKeys()[0];
     if (!pk) throw new Error(`no public key in address: ${v}`);
     return [name, SSigmaProp(SGroupElement(pk))];
   }

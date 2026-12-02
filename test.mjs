@@ -109,6 +109,12 @@ assert.match((await cli("boxes", "nope")).r.error, /invalid address/);
 // ---- compile
 const c = await cli("compile", "--script", "ownerPK && HEIGHT > deadline", "--const", `ownerPK=pk:${me}`, "--const", "deadline=int:1400000");
 assert.equal(c.r.ergoTree, lockTree);
+// pk: as a pubkey hex too (02/03 prefix); long: int64 range only
+const pkHex = hex.encode(key.publicKey);
+assert.equal((await cli("compile", "--script", "ownerPK && HEIGHT > deadline", "--const", `ownerPK=pk:${pkHex}`, "--const", "deadline=int:1400000")).r.ergoTree, lockTree);
+assert.match((await cli("compile", "--script", "ownerPK", "--const", `ownerPK=pk:04${pkHex.slice(2)}`)).r.error, /invalid address/, "not a compressed pubkey");
+for (const v of ["9223372036854775807", "-9223372036854775808"]) assert.ok((await dry("--to", to, "--amount", "1000000", "--reg", `R4=long:${v}`)).r.tx, `long ${v}`);
+for (const v of ["9223372036854775808", "-9223372036854775809"]) assert.match((await dry("--to", to, "--amount", "1000000", "--reg", `R4=long:${v}`)).r.error, /expected name=/, `long ${v} out of range`);
 
 // ---- contracts via --box
 ({ r } = await dry("--box", lockBox.boxId)); // no --to: sweep to own address
