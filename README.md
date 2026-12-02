@@ -297,6 +297,27 @@ $n->post('/blockchain/balance', '9h...');              // any node POST, body JS
 Errors are `RuntimeException` (`no Ergo node answered: ...` when every node failed; `node 400: ...` for a request
 the node refuses, not retried elsewhere). JSON is decoded with `JSON_BIGINT_AS_STRING`.
 
+### Register values in PHP (`ErgoRegister`)
+
+Serialized register constants without the CLI: build values for `send()`/`build()` (`'hex:' . ...`) and read the
+registers of node boxes. Same bytes as Fleet / sigmastate.
+
+```php
+require 'php/ErgoRegister.php';
+
+ErgoRegister::byte(1);                 // '0201'
+ErgoRegister::int(-1);                 // '0401'   (also short(), long(), bool())
+ErgoRegister::bytes(bin2hex('hi'));    // '0e026869'  Coll[Byte] from hex
+ErgoRegister::sigmaProp('9h...');      // '08cd02...' P2PK address (or 33-byte pubkey hex); testnet: sigmaProp($a, 'testnet')
+ErgoRegister::groupElement($pkHex);    // '0702...'
+$w->send($p2s, '1000000', regs: ['R4' => 'hex:' . ErgoRegister::byte(1)]);
+
+ErgoRegister::decode($box['additionalRegisters']['R4']);  // ['type' => 'Byte', 'value' => 1]
+// Coll[Byte] -> hex, GroupElement / SigmaProp -> pubkey hex; takes hex or the node's {serializedValue, ...}
+// throws InvalidArgumentException on bad hex, other types (tuples, nested collections...) or trailing bytes
+ErgoWallet::publicKey('9h...');        // 33-byte pubkey hex of a P2PK address, null otherwise (offline)
+```
+
 Unit conversion (string math, no floats, so no rounding errors):
 
 ```php

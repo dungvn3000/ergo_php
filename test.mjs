@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { execFile } from "node:child_process";
 import { ErgoHDKey, generateMnemonic } from "@fleet-sdk/wallet";
 import { compile } from "@fleet-sdk/compiler";
-import { SInt, SSigmaProp, SGroupElement } from "@fleet-sdk/serializer";
+import { SInt, SLong, SShort, SByte, SBool, SColl, SSigmaProp, SGroupElement } from "@fleet-sdk/serializer";
 import { blake2b256, hex } from "@fleet-sdk/crypto";
 import { startFakeNode } from "./fake-node.mjs";
 // ERGO_CLI=dist/ergo-wallet runs the tests against the compiled single-file binary
@@ -256,6 +256,38 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   assert.match((await php(`$n->height()`, DEAD)).error, /no Ergo node answered/);
   const viaCli = await new Promise((ok) => execFile(BIN, [...PRE, "status", s1.r.txId], { env: { ...env, ERGO_NODE_URL: `${DEAD},${node.url}` } }, (_, o) => ok(JSON.parse(o))));
   assert.equal(viaCli.status, "confirmed", "CLI skips a dead node too");
+}
+
+// ---- ErgoRegister (PHP): same bytes as Fleet's serializer, and decode() reads them back
+{
+  const cases = [
+    ["byte(1)", SByte(1)], ["byte(0)", SByte(0)], ["byte(-128)", SByte(-128)], ["byte(127)", SByte(127)],
+    ["short(-300)", SShort(-300)], ["int(0)", SInt(0)], ["int(-1)", SInt(-1)], ["int(2147483647)", SInt(2147483647)], ["int(-2147483648)", SInt(-2147483648)],
+    ["long(1929142)", SLong(1929142n)], ["long(-5)", SLong(-5n)], ["long(PHP_INT_MAX)", SLong(9223372036854775807n)], ["long(PHP_INT_MIN)", SLong(-9223372036854775808n)],
+    ["bool(true)", SBool(true)], ["bool(false)", SBool(false)],
+    ['bytes("")', SColl(SByte, new Uint8Array())], [`bytes("${"ab".repeat(200)}")`, SColl(SByte, "ab".repeat(200))],
+    [`sigmaProp("${me}")`, SSigmaProp(SGroupElement(key.publicKey))], [`groupElement("${hex.encode(key.publicKey)}")`, SGroupElement(key.publicKey)],
+  ];
+  const code = `require "php/ErgoRegister.php"; $out = []; foreach ([${cases.map(([c]) => `fn () => ErgoRegister::${c}`).join(",")}] as $f) { $h = $f(); $out[] = [$h, ErgoRegister::decode($h)]; }
+    foreach (["", "zz", "0201ff", "0a00", "0e05ab", "0802"] as $bad) { try { ErgoRegister::decode($bad); $out[] = "decoded $bad"; } catch (InvalidArgumentException) { $out[] = "refused"; } }
+    try { ErgoRegister::byte(128); $out[] = "no range check"; } catch (InvalidArgumentException) { $out[] = "refused"; }
+    $out[] = ErgoRegister::decode(["serializedValue" => "0201"]); $out[] = ErgoRegister::decode(ErgoRegister::long(PHP_INT_MAX))["value"] === PHP_INT_MAX && ErgoRegister::decode(ErgoRegister::long(PHP_INT_MIN))["value"] === PHP_INT_MIN; $out[] = ErgoWallet::publicKey("${me}"); $out[] = ErgoWallet::publicKey("${c.r.address}");
+    echo json_encode($out);`;
+  const res = await new Promise((ok) => execFile("php", ["-r", code], (_, o, e) => ok(o ? JSON.parse(o) : assert.fail(e))));
+  cases.forEach(([c, k], i) => assert.equal(res[i][0], k.toHex(), `ErgoRegister::${c.slice(0, 40)}`));
+  assert.deepEqual(res.slice(0, 4).map((r) => r[1]), [{ type: "Byte", value: 1 }, { type: "Byte", value: 0 }, { type: "Byte", value: -128 }, { type: "Byte", value: 127 }]);
+  assert.deepEqual([res[4][1], res[6][1].value, res[8][1].value], [{ type: "Short", value: -300 }, -1, -2147483648]);
+  // Long extremes: JSON numbers past 2^53 lose precision in JS, so round-trip them in PHP
+  assert.equal(res[9][1].value, 1929142);
+  assert.equal(res[10][1].value, -5);
+  assert.deepEqual([res[13][1], res[15][1], res[16][1].value.length], [{ type: "Boolean", value: true }, { type: "Coll[Byte]", value: "" }, 400]);
+  assert.deepEqual(res[17][1], { type: "SigmaProp", value: hex.encode(key.publicKey) });
+  const n = cases.length;
+  assert.deepEqual(res.slice(n, n + 7), Array(7).fill("refused"), "bad hex, unknown type, trailing/short bytes, multi-key SigmaProp, out of range");
+  assert.deepEqual(res[n + 7], { type: "Byte", value: 1 }, "node register object");
+  assert.equal(res[n + 8], true, "Long extremes round-trip");
+  assert.equal(res[n + 9], hex.encode(key.publicKey), "publicKey of a P2PK address");
+  assert.equal(res[n + 10], null, "no public key in a P2S address");
 }
 
 node.close();

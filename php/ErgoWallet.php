@@ -53,8 +53,21 @@ final class ErgoWallet
      */
     public static function isValidAddress(string $address, string $network = 'mainnet'): bool
     {
+        return self::addressBytes($address, $network) !== null;
+    }
+
+    /** Public key (33-byte compressed, hex) of a valid P2PK address of $network; null for anything else. Offline. */
+    public static function publicKey(string $address, string $network = 'mainnet'): ?string
+    {
+        $bin = self::addressBytes($address, $network);
+        return $bin !== null && (ord($bin[0]) & 0x0f) === 1 && strlen($bin) === 38 ? bin2hex(substr($bin, 1, 33)) : null;
+    }
+
+    /** Raw bytes of a valid address (head byte + content + 4-byte checksum), or null. */
+    private static function addressBytes(string $address, string $network): ?string
+    {
         $alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-        if ($address === '' || strspn($address, $alphabet) !== strlen($address)) return false;
+        if ($address === '' || strspn($address, $alphabet) !== strlen($address)) return null;
         // base58 -> bytes, little-endian byte array (no bcmath/gmp needed)
         $bytes = [];
         foreach (str_split($address) as $ch) {
@@ -63,10 +76,10 @@ final class ErgoWallet
             for (; $carry; $carry >>= 8) $bytes[] = $carry & 0xff;
         }
         $bin = str_repeat("\0", strspn($address, '1')) . pack('C*', ...array_reverse($bytes));
-        if (strlen($bin) < 6) return false;
+        if (strlen($bin) < 6) return null;
         $head = ord($bin[0]);
-        if (($head & 0xf0) !== ($network === 'testnet' ? 0x10 : 0x00) || !in_array($head & 0x0f, [1, 2, 3], true)) return false;
-        return substr(hex2bin(self::blake2b256(substr($bin, 0, -4))), 0, 4) === substr($bin, -4);
+        if (($head & 0xf0) !== ($network === 'testnet' ? 0x10 : 0x00) || !in_array($head & 0x0f, [1, 2, 3], true)) return null;
+        return substr(hex2bin(self::blake2b256(substr($bin, 0, -4))), 0, 4) === substr($bin, -4) ? $bin : null;
     }
 
     /** Generate a fresh mnemonic and switch this wallet to it (replaces any current one). Save ->mnemonic() somewhere safe.
