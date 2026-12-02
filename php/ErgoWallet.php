@@ -1,5 +1,18 @@
 <?php
 require_once __DIR__ . '/ErgoNode.php';
+
+/** An error reported by the CLI. $reason is a stable code to branch on (the message text may change), null otherwise. */
+class ErgoWalletError extends RuntimeException
+{
+    public const INSUFFICIENT_INPUTS = 'insufficient_inputs'; // the inputs do not cover the outputs + fee
+    public const BOX_PENDING = 'box_pending';                 // a --box is being spent by a pending tx
+
+    public function __construct(string $message, public readonly ?string $reason = null)
+    {
+        parent::__construct($message);
+    }
+}
+
 // Thin wrapper around ergo-wallet.mjs. Mnemonic goes via env (not argv) so it never shows in `ps`.
 final class ErgoWallet
 {
@@ -202,7 +215,8 @@ final class ErgoWallet
         $data = json_decode($out, $assoc, 512, JSON_BIGINT_AS_STRING);
         if (!is_array($data) && !is_object($data)) throw new RuntimeException("ergo-wallet bad output (exit $code): $out $err");
         $error = is_array($data) ? $data['error'] ?? null : $data->error ?? null;
-        if ($code !== 0 || $error !== null) throw new RuntimeException($error ?? "exit $code");
+        if ($error !== null) throw new ErgoWalletError((string) $error, (is_array($data) ? $data['reason'] ?? null : $data->reason ?? null) ?: null);
+        if ($code !== 0) throw new RuntimeException("exit $code");
         return $data;
     }
 }

@@ -112,6 +112,8 @@ $eq([$r['args'], $r['bin']], ['compile --script x', true], 'binary runs directly
 
 // errors
 $mode('error');   $throws(fn () => $fake()->compile('x'), 'cli error', RuntimeException::class, 'boom');
+$eq((function () use ($fake) { try { $fake()->compile('x'); } catch (ErgoWalletError $e) { return $e->reason; } return 'not thrown'; })(), null, 'no reason: null');
+$mode('reason');  $eq((function () use ($fake) { try { $fake()->compile('x'); } catch (ErgoWalletError $e) { return $e->reason; } return 'not thrown'; })(), ErgoWalletError::BOX_PENDING, 'reason code carried');
 $mode('exit2');   $throws(fn () => $fake()->compile('x'), 'non-zero exit', RuntimeException::class, 'exit 2');
 $mode('garbage'); $throws(fn () => $fake()->compile('x'), 'bad output', RuntimeException::class, 'bad output');
 $mode('stderr');  $eq($fake()->compile('x')['ok'], true, 'lots of stderr before stdout: no deadlock');

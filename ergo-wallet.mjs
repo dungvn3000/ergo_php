@@ -3,7 +3,7 @@
 // Errors: {"error": "..."} on stdout, exit code 1. Secrets come from env, never argv (argv shows in `ps`).
 import { parseArgs } from "node:util";
 import { ErgoHDKey, Prover, generateMnemonic, validateMnemonic } from "@fleet-sdk/wallet";
-import { TransactionBuilder, OutputBuilder, ErgoAddress, Network, RECOMMENDED_MIN_FEE_VALUE, SAFE_MIN_BOX_VALUE } from "@fleet-sdk/core";
+import { TransactionBuilder, OutputBuilder, InsufficientInputs, ErgoAddress, Network, RECOMMENDED_MIN_FEE_VALUE, SAFE_MIN_BOX_VALUE } from "@fleet-sdk/core";
 import { SInt, SLong, SSigmaProp, SGroupElement, SColl, SByte } from "@fleet-sdk/serializer";
 
 const env = process.env;
@@ -60,7 +60,7 @@ async function pickBox(id) {
   if (!box) throw new Error(`box not found or already spent: ${id}`);
   const pending = await api(`/transactions/unconfirmed/inputs/byBoxId/${id}`).catch(notFound);
   // the node answers with the input (box + spendingProof), not the tx: it carries no id of the spending tx
-  if (pending) throw new Error(`box is being spent by a pending tx: ${id}`);
+  if (pending) throw Object.assign(new Error(`box is being spent by a pending tx: ${id}`), { reason: "box_pending" });
   return box;
 }
 
@@ -310,6 +310,8 @@ try {
   const result = await commands[cmd](values, rest);
   if (result !== null) out(result); // build writes its own output
 } catch (e) {
-  out({ error: e.message });
+  // reason: a stable code for callers to branch on (the message text may change)
+  const reason = e instanceof InsufficientInputs ? "insufficient_inputs" : e.reason;
+  out(reason ? { error: e.message, reason } : { error: e.message });
   process.exit(1);
 }

@@ -103,6 +103,7 @@ for (const [opt, v] of [["--count", "0"], ["--count", "abc"], ["--count", "1001"
 let bad = await dry("--to", to, "--token", `${TOKEN}:501`);
 assert.equal(bad.code, 1);
 assert.match(bad.r.error, /Insufficient/);
+assert.equal(bad.r.reason, "insufficient_inputs");
 bad = await dry("--to", to, "--token", "xyz:1");
 assert.match(bad.r.error, /--token must be/);
 
@@ -173,6 +174,7 @@ assert.equal(bal.r.unconfirmed.nanoErgs > 0, true);
 // --box on a box a pending tx is spending -> clear error; on an unconfirmed output -> usable
 bad = await dry("--box", wallet.boxId);
 assert.match(bad.r.error, /being spent by a pending tx/);
+assert.equal(bad.r.reason, "box_pending");
 // fake node answers like the real one: the mempool input endpoint gives the input (box + spendingProof), no tx id
 const pendingInput = await (await fetch(`${node.url}/transactions/unconfirmed/inputs/byBoxId/${wallet.boxId}`)).json();
 assert.equal(pendingInput.boxId, wallet.boxId);
@@ -234,6 +236,7 @@ assert.equal(r.tx.outputs.flatMap((o) => o.assets).filter((a) => a.tokenId === B
   assert.match(b.r.error, /no input belongs to this wallet/);
   b = await build({ ...spec("hex:0201"), outputs: [{ address: to, value: "9000000000" }] }, "--sign");
   assert.match(b.r.error ?? "", /Insufficient inputs/i);
+  assert.equal(b.r.reason, "insufficient_inputs", "build: stable reason code");
   assert.match((await build("")).r.error, /JSON tx spec on stdin/);
   // a token amount above 2^53 sent as a JSON number (as PHP encodes ints) keeps its exact value
   const BIGAMT = "9007199254740993", bigBox = node.fund(key.address.ergoTree, 1_000_000_000, [{ tokenId: "e".repeat(64), amount: BIGAMT }]);

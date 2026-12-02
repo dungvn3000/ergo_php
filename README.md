@@ -1,7 +1,7 @@
 # ergo-php
 
 Ergo wallet CLI built on [Fleet SDK](https://github.com/fleet-sdk/fleet), made to be called from PHP apps.
-Every command prints **one JSON object** to stdout. On error: `{"error":"..."}` and exit code `1`.
+Every command prints **one JSON object** to stdout. On error: `{"error":"..."}` and exit code `1`, plus a stable `"reason"` code for errors callers branch on: `insufficient_inputs` (inputs do not cover outputs + fee), `box_pending` (a `--box` is being spent by a pending tx). Match on `reason`, not on the message text.
 
 ## Install
 
@@ -236,7 +236,7 @@ Token amounts are in raw units, not divided by `decimals`: for a token with `dec
 
 **Mempool:** `send` sees boxes as the mempool does: boxes being spent by pending txs are skipped, unconfirmed outputs are usable
 (also via `--box`). Consecutive sends don't need to wait for a block; the next tx uses the previous tx's unconfirmed change.
-A `--box` that is being spent by another pending tx fails with `being spent by pending tx`.
+A `--box` that is being spent by another pending tx fails with `being spent by a pending tx` (reason `box_pending`).
 Change goes back to the sending address. Tokens in the inputs are kept in the change.
 
 ## Using from PHP
@@ -340,7 +340,7 @@ $w->send($to, ErgoWallet::toNano('0.5'));
 
 Passing more decimals than allowed (e.g. `'0.0000000001'` ERG) throws `InvalidArgumentException` instead of rounding.
 
-Errors are thrown as `RuntimeException`. JSON is decoded with `JSON_BIGINT_AS_STRING`,
+Errors are thrown as `RuntimeException`; an error the CLI reports is an `ErgoWalletError` (a `RuntimeException`) whose `$reason` holds the code (`ErgoWalletError::INSUFFICIENT_INPUTS`, `ErgoWalletError::BOX_PENDING`) or null. JSON is decoded with `JSON_BIGINT_AS_STRING`,
 so numbers larger than `PHP_INT_MAX` come back as strings.
 
 ## Current limitations
