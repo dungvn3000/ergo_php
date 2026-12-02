@@ -67,6 +67,7 @@ final class ErgoNode
             return ['txId' => $txId, 'status' => 'confirmed', 'height' => $tx['inclusionHeight'], 'confirmations' => $tx['numConfirmations']];
         }
         if ($this->get("/transactions/unconfirmed/byTransactionId/$txId")) return ['txId' => $txId, 'status' => 'pending'];
+        $unseen = false; // an input the node does not show (yet): no conflict found, but not provably dropped either
         foreach ($inputs as $box) {
             if (!preg_match('/^[0-9a-fA-F]{64}$/', $box)) throw new RuntimeException("invalid input box id: $box");
             if ($this->get("/utxo/withPool/byId/$box") !== null) {
@@ -76,9 +77,10 @@ final class ErgoNode
             }
             $spentBy = $this->get("/blockchain/box/byId/$box")['spentTransactionId'] ?? null;
             if ($spentBy === $txId) return $this->status($txId); // our tx got into a block meanwhile
-            return $spentBy !== null ? ['txId' => $txId, 'status' => 'conflict', 'spentBy' => $spentBy] : ['txId' => $txId, 'status' => 'not_found']; // box not visible (yet)
+            if ($spentBy !== null) return ['txId' => $txId, 'status' => 'conflict', 'spentBy' => $spentBy];
+            $unseen = true;
         }
-        return ['txId' => $txId, 'status' => $inputs ? 'dropped' : 'not_found'];
+        return ['txId' => $txId, 'status' => $inputs && !$unseen ? 'dropped' : 'not_found'];
     }
 
     private static function noIndex(): RuntimeException

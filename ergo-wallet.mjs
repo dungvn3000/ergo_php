@@ -134,7 +134,9 @@ const commands = {
   address(o) {
     const root = rootKey();
     if (o.index?.length > 1) throw new Error("address takes one --index (use --count)");
-    const from = Number(o.index?.[0] ?? 0), count = Number(o.count ?? 1);
+    const int = (v, name, max) => (/^\d+$/.test(v) && Number(v) <= max ? Number(v) : fail(`--${name} must be an integer 0..${max}, got: ${v}`));
+    const from = int(o.index?.[0] ?? "0", "index", 2 ** 31 - 1), count = int(o.count ?? "1", "count", 1000); // non-hardened BIP32 index
+    if (count < 1) throw new Error("--count must be at least 1");
     return { addresses: Array.from({ length: count }, (_, i) => ({ index: from + i, address: addr(root.deriveChild(from + i)) })) };
   },
 
@@ -161,6 +163,7 @@ const commands = {
     if (tx) return { txId: id, status: "confirmed", height: tx.inclusionHeight, confirmations: tx.numConfirmations };
     const pending = await api(`/transactions/unconfirmed/byTransactionId/${id}`).catch(notFound);
     if (pending) return { txId: id, status: "pending" };
+    let unseen = false; // an input the node does not show (yet): no conflict found, but not provably dropped either
     for (const box of inputs) {
       if (await api(`/utxo/withPool/byId/${box}`).catch(notFound)) {
         // our tx is in no mempool, so a pending spender is someone else's tx
@@ -169,9 +172,10 @@ const commands = {
       }
       const spentBy = (await api(`/blockchain/box/byId/${box}`).catch(notFound))?.spentTransactionId ?? null;
       if (spentBy === id) return commands.status({}, [id]); // our tx got into a block meanwhile
-      return spentBy ? { txId: id, status: "conflict", spentBy } : { txId: id, status: "not_found" }; // box not visible (yet)
+      if (spentBy) return { txId: id, status: "conflict", spentBy };
+      unseen = true;
     }
-    return { txId: id, status: inputs.length ? "dropped" : "not_found" };
+    return { txId: id, status: inputs.length && !unseen ? "dropped" : "not_found" };
   },
 
   async compile(o) {

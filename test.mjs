@@ -95,6 +95,10 @@ assert.equal(r.amount, 11_000_000_000 - 1_100_000, "--all sweeps every index");
 assert.ok(!r.tx.inputs.some((i) => i.boxId === box1.boxId), "default index 0 only");
 assert.match((await dry("--index", "x", "--to", to, "--amount", "1")).r.error, /invalid --index/);
 assert.match((await cli("address", "--index", "0", "--index", "1")).r.error, /one --index/);
+assert.equal((await cli("address", "--index", "2", "--count", "3")).r.addresses.map((a) => a.index).join(), "2,3,4");
+for (const [opt, v] of [["--count", "0"], ["--count", "abc"], ["--count", "1001"], ["--index", "-1"], ["--index", "2147483648"]]) {
+  assert.match((await cli("address", `${opt}=${v}`)).r.error ?? "", /--(count|index) must be/, `address ${opt}=${v}`);
+}
 
 let bad = await dry("--to", to, "--token", `${TOKEN}:501`);
 assert.equal(bad.code, 1);
@@ -290,6 +294,12 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   for (const r of await both()) assert.deepEqual(r, { txId: a.txId, status: "conflict", spentBy: null }, "spent by a pending tx");
   node.mine();
   for (const r of await both()) assert.deepEqual(r, { txId: a.txId, status: "conflict", spentBy: b.txId }, "spent in a block");
+  // every input is checked: an unseen one first does not hide a conflict on the next
+  const unseenBox = "f".repeat(64);
+  assert.deepEqual((await cli("status", a.txId, "--box", unseenBox, "--box", box.boxId)).r, { txId: a.txId, status: "conflict", spentBy: b.txId });
+  const phpStatus = (inputs) => new Promise((ok) => execFile("php", ["-r", `require "php/ErgoNode.php"; echo json_encode((new ErgoNode("${node.url}"))->status("${a.txId}", ${JSON.stringify(inputs)}));`], (_, o) => ok(JSON.parse(o))));
+  assert.deepEqual(await phpStatus([unseenBox, box.boxId]), { txId: a.txId, status: "conflict", spentBy: b.txId });
+  assert.equal((await phpStatus([unseenBox])).status, "not_found", "only unseen inputs: not provably dropped");
   assert.equal((await cli("status", b.txId, "--box", box.boxId)).r.status, "confirmed");
   assert.match((await cli("status", a.txId, "--box", "xyz")).r.error, /invalid --box id/);
 }
