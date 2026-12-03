@@ -300,9 +300,10 @@ const commands = {
   },
 
   // Multi-party tx from a JSON spec on stdin (one object, or an array to build several in one call), never submitted:
-  // {height?, inputs: [box + extension?: {"0": "type:value"}], dataInputs?: [box], outputs: [{address, value, registers?: {R4: "type:value"},
+  // {height?, inputs: [box + extension?: {"0": "type:value"} + sign?: true], dataInputs?: [box], outputs: [{address, value, registers?: {R4: "type:value"},
   //  assets?: [{tokenId, amount}], mint?: {amount, name?, decimals?, description?}}], burn?: [{tokenId, amount}], fee?, changeAddress}
-  // Every input is spent, in the given order. --sign signs the inputs locked by this wallet's P2PK addresses (--index)
+  // Every input is spent, in the given order. --sign signs the inputs locked by this wallet's P2PK addresses (--index),
+  // plus any input marked "sign": true (a contract box that reduces to this wallet's key, e.g. `pk && HEIGHT > deadline`),
   // and leaves the others with an empty proof, for their owner to sign (e.g. Nautilus sign_tx_inputs).
   async build(o) {
     let text = "";
@@ -340,7 +341,14 @@ const commands = {
       s.inputs.forEach((i, n) => {
         if (i.extension && Object.keys(i.extension).length) unsigned.inputs[n].extension = Object.fromEntries(Object.entries(i.extension).map(([k, v]) => parseExt(`${k}=${v}`)));
       });
-      const signedInputs = unsigned.inputs.flatMap((i, n) => (mine.has(i.ergoTree) ? [n] : []));
+      // a marked input must at least hold one of our public keys (as a constant of its ergoTree): marking someone else's
+      // box would give a proof the node rejects. Whether the script reduces to that key at this height is still the caller's.
+      const pks = keys.map((k) => hex.encode(k.publicKey));
+      s.inputs.forEach((i, n) => {
+        if (i.sign !== undefined && i.sign !== true) fail(`inputs[${n}].sign must be true, got: ${JSON.stringify(i.sign)}`);
+        if (i.sign && o.sign && !pks.some((pk) => String(i.ergoTree ?? "").toLowerCase().includes(pk))) fail(`inputs[${n}] is marked sign but holds none of this wallet's keys (--index)`);
+      });
+      const signedInputs = unsigned.inputs.flatMap((i, n) => (mine.has(i.ergoTree) || s.inputs[n].sign === true ? [n] : []));
       const res = { unsigned, signedInputs, otherInputs: unsigned.inputs.flatMap((_, n) => (signedInputs.includes(n) ? [] : [n])) };
       if (!o.sign) return res;
       if (!signedInputs.length) throw new Error("no input belongs to this wallet");

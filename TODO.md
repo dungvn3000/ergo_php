@@ -4,7 +4,6 @@ Cập nhật: 2026-12-02
 
 ## Nên làm
 
-- [ ] **Git**: `git init`, `.gitignore` (`node_modules`, `dist`, `.wallet-*`), commit đầu tiên. Hiện chưa có lịch sử thay đổi.
 - [ ] **Chạy thử bản Linux**: `dist/ergo-wallet-linux-x64` / `-linux-arm64` chưa từng chạy (Docker daemon tắt). Bật Docker hoặc copy lên server rồi `./ergo-wallet-linux-x64 status <txId>`.
 - [ ] **Mnemonic trong app PHP**: mã hoá khi lưu DB (phía app, không thuộc CLI).
 
@@ -31,6 +30,7 @@ Cập nhật: 2026-12-02
 - [x] `Ergo\Node` (PHP, curl): đọc node không cần CLI; `Ergo\Wallet::boxes/balance/status` dùng nó
 - [x] `build --sign`: tx nhiều bên (spec JSON qua stdin, chỉ ký input P2PK của ví mình), PHP `Ergo\Wallet::build()`; ErgoFlip dùng thay `bin/house-offer.mjs`
 - [x] Build 1 file bằng Bun: `npm run build`, `npm run build:linux`, `npm run test:bin`
+- [x] `build --sign`: ký cả input contract đánh dấu `"sign": true` (phải chứa khoá của ví)
 - [x] API v2: namespace `Ergo\` (bỏ tên cũ), HeadsOrTails chuyển sang `example/`, exception thống nhất (`InvalidArgumentException` / `WalletError` / `NodeError` + `$reason`), số tiền trả ra là string, kiểm tra network, `Wallet::create()`, `addressInfo()` PHP thuần, hằng số `Node::*`, register `bool:`/`byte:`/`short:`
 - [x] Mint/burn token (EIP-4), `--ext` (context variable, getVar), `--data-box`, `sign-message`/`verify-message`, `address-info`, `min-value` (CLI + PHP)
 - [x] `new` dùng CSPRNG (`crypto.getRandomValues`), tối thiểu 128 bit; `--strength` sai báo lỗi rõ ràng

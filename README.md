@@ -209,7 +209,9 @@ strings (EIP-12), and empty maps stay `{}`. Registers take the same `type:value`
 `assets: [{tokenId, amount}]`, and `dataInputs: [box]` adds data inputs. An output may mint a token with
 `mint: {amount, name?, decimals?, description?}` (its id = `inputs[0].boxId`; no `registers` on that output),
 `burn: [{tokenId, amount}]` destroys tokens, and an input may carry context variables as `extension: {"0": "int:7"}`
-(kept when the other party signs). The tx id does not depend on proofs, so `txId` is final before the other party signs.
+(kept when the other party signs). A contract input that reduces to this wallet's key (e.g. `ownerPK && HEIGHT > deadline`
+after the deadline) is signed too when marked `"sign": true`; it must hold one of the `--index` keys, and its script must
+reduce to that key at this height, else the node rejects the proof. The tx id does not depend on proofs, so `txId` is final before the other party signs.
 
 ### HeadsOrTails example (2 players)
 
@@ -433,7 +435,6 @@ HeadsOrTails moved to `example/`.
 ## Current limitations
 
 - `send` only spends boxes of one mnemonic (one or more `--index`); for inputs of other parties use `build --sign`.
-- `build --sign` signs only P2PK inputs of this wallet; inputs of a contract that reduces to this key are left unsigned.
 - Single-key signing: contracts that reduce to OR/AND of several keys (multisig, HeadsOrTails after `gameEnd`) can't be signed yet.
 - `status` without the tx's inputs cannot tell "never sent" from "dropped": pass them (`--box` / `$inputs`).
 

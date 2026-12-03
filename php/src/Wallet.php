@@ -184,12 +184,13 @@ final class Wallet
     }
 
     /**
-     * Multi-party tx, never submitted. $spec: ['inputs' => [box (+ 'extension' => [n => 'type:value']), ...],
+     * Multi-party tx, never submitted. $spec: ['inputs' => [box (+ 'extension' => [n => 'type:value'], + 'sign' => true), ...],
      * 'outputs' => [['address' => .., 'value' => nanoERG, 'registers' => ['R4' => 'type:value', ..], 'assets' => [['tokenId' => .., 'amount' => ..]],
      * 'mint' => ['amount' => .., 'name' => .., 'decimals' => .., 'description' => ..]]], 'burn' => [['tokenId' => .., 'amount' => ..]],
      * 'changeAddress' => .., 'fee' => nanoERG (optional), 'height' => n (optional, else the node's), 'dataInputs' => [box]].
      * A list of specs builds them all in one call and returns ['txs' => [...]]. Every input is spent, in the given order.
-     * $sign: sign the inputs of this wallet's P2PK address(es) $index; the others get an empty proof for their owner.
+     * $sign: sign the inputs of this wallet's P2PK address(es) $index, and inputs marked 'sign' => true (a contract box
+     * that reduces to one of those keys); the others get an empty proof for their owner.
      * Result per tx: unsigned (EIP-12), signedInputs, otherInputs, and with $sign: txId, outputBoxIds, signed.
      * $objects: decode as stdClass, so empty maps (registers, extension) stay {} when re-encoded for a dApp connector.
      */

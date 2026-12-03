@@ -405,6 +405,21 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   const burnt = await buildCli({ inputs: [own], outputs: [{ address: to, value: "1000000" }], burn: [{ tokenId: TOKEN, amount: "1" }], changeAddress: me }, "--sign");
   assert.equal(sum(burnt.r.signed, tokenSum), tokenSum(own) - 1n, "build: burn");
 
+  // build: a contract input that reduces to this wallet's key is signed only when marked "sign": true
+  const locked = node.fund(lockTree, 10_000_000); // ownerPK && HEIGHT > deadline, deadline passed
+  const lockSpec = (mark) => ({ inputs: [{ ...locked, ...(mark && { sign: true }) }, own], outputs: [{ address: to, value: "5000000" }], changeAddress: me });
+  let lb = await buildCli(lockSpec(true), "--sign");
+  assert.deepEqual(lb.r.signedInputs, [0, 1], lb.out);
+  assert.ok(valid(lb.r.signed), "contract input signed with the wallet key");
+  lb = await buildCli(lockSpec(false), "--sign");
+  assert.deepEqual([lb.r.signedInputs, lb.r.otherInputs], [[1], [0]], "unmarked: left for its owner, as before");
+  assert.ok(!valid(lb.r.signed));
+  assert.match((await buildCli({ ...lockSpec(false), inputs: [{ ...locked, sign: "yes" }, own] }, "--sign")).r.error, /sign must be true/);
+  const foreign = node.fund(compile("ownerPK && HEIGHT > 1", { map: { ownerPK: SSigmaProp(SGroupElement(root.deriveChild(5).publicKey)) } }).toHex(), 10_000_000);
+  assert.match((await buildCli({ ...lockSpec(false), inputs: [{ ...foreign, sign: true }, own] }, "--sign")).r.error, /holds none of this wallet's keys/, "someone else's box");
+  lb = await buildCli({ ...lockSpec(false), inputs: [{ ...foreign, sign: true }, own] }, "--sign", "--index", "0", "--index", "5");
+  assert.ok(valid(lb.r.signed), "signed once that key (--index 5) is given");
+
   // data input: read by the script, not spent
   const dataTree = compile("sigmaProp(CONTEXT.dataInputs(0).R4[Int].get == 42)").toHex();
   const dataLocked = node.fund(dataTree, 5_000_000);
