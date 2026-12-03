@@ -19,5 +19,6 @@ echo json_encode([
     'stdin' => stream_get_contents(STDIN),
     'empty' => new stdClass(),
     'valid' => true,        // verify-message
+    'amount' => 1000, 'fee' => 1100000, 'outs' => [['to' => '9a', 'amount' => 5]], // send: amounts as JSON numbers
     'nanoErgs' => '28440',  // min-value
 ]), "\n";

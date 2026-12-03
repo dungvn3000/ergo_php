@@ -424,6 +424,15 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
     echo json_encode([$w->verifyMessage("${me}", "-x y", $s), $w->verifyMessage("${me}", "-x z", $s), $w->addressInfo("${me}")["type"], $w->minBoxValue("${me}")]);`;
   assert.deepEqual(await new Promise((ok) => execFile("php", ["-r", phpCode], { env }, (_, o) => ok(JSON.parse(o)))), [true, false, "P2PK", String(plain0)]);
 
+  // the PHP-only addressInfo()/addressFromTree() agree with Fleet's (CLI address-info) for P2PK, P2S and P2SH
+  const p2shTree = `00ea02d193b4cbe4e3010e040004300e18${"ab".repeat(24)}d40801`;
+  const fleet = await Promise.all([["address-info", me], ["address-info", "--tree", lockTree], ["address-info", "--tree", p2shTree]].map(async (a) => (await cli(...a)).r));
+  const phpInfo = await new Promise((ok) => execFile("php", ["-r", `require "php/autoload.php"; echo json_encode([Ergo\\Wallet::addressInfo("${me}"), Ergo\\Wallet::addressFromTree("${lockTree}"), Ergo\\Wallet::addressFromTree("${p2shTree}")]);`], (_, o, e) => ok(o ? JSON.parse(o) : assert.fail(e))));
+  assert.deepEqual(phpInfo, fleet);
+  // no node answering: a stable reason code, for PHP's WalletError
+  const down = await new Promise((ok) => execFile(BIN, [...PRE, "send", "--to", to, "--amount", "1000000"], { env: { ...env, ERGO_NODE_URL: "http://127.0.0.1:1" } }, (_, o) => ok(JSON.parse(o))));
+  assert.equal(down.reason, "node_unavailable", JSON.stringify(down));
+
   // address-info / min-value (offline)
   ({ r } = await cli("address-info", me));
   assert.deepEqual([r.type, r.ergoTree, r.publicKey, r.network], ["P2PK", key.address.ergoTree, hex.encode(key.publicKey), "mainnet"]);

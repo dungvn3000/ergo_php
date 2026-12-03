@@ -20,10 +20,11 @@
         "phpunit/phpunit": "^10.5"
     },
     "autoload": {
-        "classmap": [
-            "php/ErgoWallet.php",
-            "php/ErgoNode.php",
-            "php/ErgoRegister.php"
+        "psr-4": {
+            "Ergo\\": "php/src/"
+        },
+        "files": [
+            "php/aliases.php"
         ]
     },
     "scripts": {

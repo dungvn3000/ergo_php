@@ -7,14 +7,14 @@ Every command prints **one JSON object** to stdout. On error: `{"error":"..."}` 
 
 Requires Node >= 22 (LTS). Node 21+ is the minimum: integers above 2^53 (token amounts) are kept exact by reading
 JSON with `JSON.parse` source text, which older Node lacks (the CLI then refuses to run rather than round silently; Debian 13 ships Node 20: use the
-NodeSource `node_22.x` repo). The PHP wrapper needs PHP 8.1+ with ext-curl (`ErgoNode`) and ext-sodium (`blake2b256`, address checks).
+NodeSource `node_22.x` repo). The PHP wrapper needs PHP 8.1+ with ext-curl (`Ergo\Node`) and ext-sodium (`blake2b256`, address checks).
 
 ```bash
 npm install
 composer install   # PHPUnit
 npm test        # all tests (no network needed):
                 #   test.mjs                 CLI: send ERG/tokens, timelock/pinlock contracts, mempool, status (fake node: fake-node.mjs)
-                #   vendor/bin/phpunit       PHP: unit conversion + ErgoWallet (php/tests, fake CLI, checks args/env/errors)
+                #   vendor/bin/phpunit       PHP: Ergo\Wallet, Node, addresses (php/tests, fake CLI, checks args/env/errors)
                 #   test-headsortails.mjs    HeadsOrTails via the CLI and via php/HeadsOrTails.php, verified with sigmastate
 ```
 
@@ -29,7 +29,7 @@ npm run test:bin       # run all tests against the built file
 ```
 
 Copy the file to the server, `chmod +x`, and use it instead of `node ergo-wallet.mjs`. From PHP:
-`new ErgoWallet('/opt/ergo/ergo-wallet-linux-x64', ...)`: a path with no extension (or `.exe`) is executed directly.
+`new Ergo\Wallet('/opt/ergo/ergo-wallet-linux-x64', ...)`: a path with no extension (or `.exe`) is executed directly.
 
 The Linux builds need glibc (Debian/Ubuntu/RHEL). For Alpine (musl) build with `--target=bun-linux-x64-musl`.
 
@@ -40,7 +40,7 @@ The Linux builds need glibc (Debian/Ubuntu/RHEL). For Alpine (musl) build with `
 | `ERGO_MNEMONIC` | Seed phrase (required for `address`, `send`, `build --sign`) | — |
 | `ERGO_PASSPHRASE` | BIP39 passphrase (if any) | empty |
 | `ERGO_NETWORK` | `mainnet` or `testnet` | `mainnet` |
-| `ERGO_NODE_URL` | Ergo node URL with extra index enabled (`isExplorer=true`, needed for mempool-aware box queries by address). Several, comma-separated = failover: a node that is down, times out (15 s) or answers 5xx is skipped for the next one, in the CLI and in `ErgoNode` | `https://sv1.erg.vn` (testnet: must be set) |
+| `ERGO_NODE_URL` | Ergo node URL with extra index enabled (`isExplorer=true`, needed for mempool-aware box queries by address). Several, comma-separated = failover: a node that is down, times out (15 s) or answers 5xx is skipped for the next one, in the CLI and in `Ergo\Node` | `https://sv1.erg.vn` (testnet: must be set) |
 
 The mnemonic is passed via env, **not** as a command-line argument, because arguments show up in `ps`.
 
@@ -148,7 +148,7 @@ node ergo-wallet.mjs min-value --to 9h... [--token <tokenId>:<amount>] [--reg R4
 
 ```bash
 # Compile a contract -> ergoTree + P2S address. --const name=<type>:<value>, repeatable.
-# Types: int, long, pk (address or 33-byte pubkey hex), bytes (hex), hex (serialized constant)
+# Types: bool (true|false), byte, short, int, long, pk (address or 33-byte pubkey hex), bytes (hex), hex (serialized constant)
 node ergo-wallet.mjs compile --script "ownerPK && HEIGHT > deadline" \
   --const ownerPK=pk:9h... --const deadline=int:1500000
 # {"ergoTree":"1932...","address":"NUtT..."}
@@ -283,7 +283,8 @@ Change goes back to the sending address. Tokens in the inputs are kept in the ch
 
 ## Using from PHP
 
-With Composer (from GitHub; the classes stay global: `ErgoWallet`, `ErgoNode`, `ErgoRegister`, `ErgoWalletError`):
+Classes (namespace `Ergo\`): `Wallet` (CLI wrapper + offline helpers), `Node` (node reads, plain PHP), `Register`
+(register codec), `Network`, and the errors `WalletError` / `NodeError`. With Composer (from GitHub):
 
 ```bash
 composer config repositories.ergo_php vcs https://github.com/dungvn3000/ergo_php
@@ -291,23 +292,27 @@ composer require dungvn3000/ergo_php:dev-main
 npm ci --omit=dev --prefix vendor/dungvn3000/ergo_php   # the CLI's Node packages (Composer does not install them)
 ```
 
-Then pass `vendor/dungvn3000/ergo_php/ergo-wallet.mjs` as the CLI path. Without Composer, `require 'php/ErgoWallet.php'`
-(and `php/ErgoRegister.php` for registers) works as well.
+Then pass `vendor/dungvn3000/ergo_php/ergo-wallet.mjs` as the CLI path. Without Composer, `require 'php/autoload.php'`.
+
+**Conventions.** Amounts go in as numeric strings or ints and come out as strings (raw node boxes from `boxes()` stay as
+the node sends them). Bad arguments (address, tx id, network other than `'mainnet'`/`'testnet'`...) throw
+`InvalidArgumentException`. The CLI's errors throw `WalletError`, the node's `NodeError`; both are `RuntimeException`s with
+a `$reason` to branch on where it matters (`WalletError::INSUFFICIENT_INPUTS`, `BOX_PENDING`, `NODE_UNAVAILABLE`;
+`NodeError::UNAVAILABLE`, `NO_INDEX`), never the message text. `send()` takes `$to` and `$amount` by position, the rest by name.
 
 ```php
-require 'php/ErgoWallet.php';
+use Ergo\Wallet;
 
-$w = new ErgoWallet('/path/to/ergo-wallet.mjs', mnemonic: $mnemonic, network: 'testnet', nodeUrl: 'http://127.0.0.1:9052');
+$w = new Wallet('/path/to/ergo-wallet.mjs', mnemonic: $mnemonic, network: 'testnet', nodeUrl: 'http://127.0.0.1:9052');
 // nodeUrl omitted = ERGO_NODE_URL env, else mainnet uses https://sv1.erg.vn (required on testnet)
 
-// New wallet: generates a mnemonic and sets it on $w itself (replaces any current one). Save $w->mnemonic().
-// $w = new ErgoWallet('/path/to/ergo-wallet.mjs', network: 'testnet');
-// $w->newWallet();                           // 15 words; newWallet(12|18|21|24) for other lengths
+// New wallet: a fresh mnemonic. Save $w->mnemonic().
+// $w = Wallet::create('/path/to/ergo-wallet.mjs', network: 'testnet'); // 15 words; create($cli, 12|18|21|24) for other lengths
 // $w->mnemonic();                            // '15 words ...'
 
 $w->addresses(0, 1);                          // [['index'=>0,'address'=>'3W...']]
 $w->balance('3W...');                         // ['nanoErgs'=>..., 'tokens'=>[...]]
-ErgoWallet::isValidAddress('9h...');          // true/false, offline check (checksum + mainnet); testnet: isValidAddress($a, 'testnet')
+Wallet::isValidAddress('9h...');              // true/false, offline check (checksum + mainnet); testnet: isValidAddress($a, 'testnet')
 $w->boxes('3W...');                           // [['boxId'=>..., 'value'=>..., 'assets'=>[...], ...], ...] unspent boxes
 $w->status($txId);                            // ['status'=>'confirmed'|'pending'|'not_found', 'height'=>..., 'confirmations'=>...]
 $w->status($txId, [$inputBoxId]);             // not_found becomes 'dropped' (re-send) or 'conflict' (+ 'spentBy')
@@ -328,12 +333,12 @@ $sig = $w->signMessage('login nonce 8f1c')['signature'];
 $w->verifyMessage('9h...', 'login nonce 8f1c', $sig);   // true/false, no mnemonic needed
 
 // Offline helpers
-$w->addressInfo('9h...');                    // ['type' => 'P2PK', 'ergoTree' => .., 'publicKey' => .., ...]
-$w->addressFromTree($ergoTree);              // same, from an ergoTree
+Wallet::addressInfo('9h...');                // ['type' => 'P2PK', 'ergoTree' => .., 'publicKey' => .., ...] (plain PHP)
+Wallet::addressFromTree($ergoTree);          // same, from an ergoTree; testnet: addressInfo($a, 'testnet')
 $w->minBoxValue('9h...', [$tokenId => '1']); // '40320' (nanoERG)
 
 // Contracts: context variables on the $boxes inputs, data inputs
-$w->send(null, null, boxes: [$boxId], ext: [0 => 'bytes:1234'], dataBoxes: [$oracleBoxId]);
+$w->send(null, null, inputs: [$boxId], extension: [0 => 'bytes:1234'], dataInputs: [$oracleBoxId]);
 
 // Multi-party tx: only our inputs signed; $objects keeps {} for a dApp connector (see `build` above)
 $r = $w->build(['inputs' => [$myBox, $theirBox], 'outputs' => [['address' => $p2s, 'value' => '20000000']], 'changeAddress' => $them], sign: true, objects: true);
@@ -343,25 +348,25 @@ $r->signed;                                   // send to the other party (Nautil
 $c = $w->compile('ownerPK && HEIGHT > deadline', ['ownerPK' => 'pk:3W...', 'deadline' => 'int:1500000']);
 $dep = $w->send($c['address'], '10000000');   // deposit
 $boxId = $dep['toBoxId'];                     // the box in the contract, store it for withdraw
-$w->send(null, null, boxes: [$boxId]);        // withdraw to your wallet (once HEIGHT > deadline)
+$w->send(null, null, inputs: [$boxId]);       // withdraw to your wallet (once HEIGHT > deadline)
 
 // PinLock contract
-$hash = ErgoWallet::blake2b256(hex2bin($pin));
-$boxId = $w->send($pinLockAddress, '3000000', regs: ['R4' => "bytes:$hash"])['toBoxId'];  // deposit
-$w->send($myAddress, '1900000', boxes: [$boxId], regs: ['R4' => "bytes:$pin"]);           // withdraw
+$hash = Wallet::blake2b256(hex2bin($pin));
+$boxId = $w->send($pinLockAddress, '3000000', registers: ['R4' => "bytes:$hash"])['toBoxId'];  // deposit
+$w->send($myAddress, '1900000', inputs: [$boxId], registers: ['R4' => "bytes:$pin"]);           // withdraw
 ```
 
-### Reading the node from PHP (`ErgoNode`)
+### Reading the node from PHP (`Ergo\Node`)
 
-Reads need no CLI process: `ErgoNode` (ext-curl) talks to the node directly and keeps the connection alive, about
-3–5× faster than spawning the CLI. `ErgoWallet::boxes()`, `balance()` and `status()` use it, with the same results as
+Reads need no CLI process: `Node` (ext-curl) talks to the node directly and keeps the connection alive, about
+3–5× faster than spawning the CLI. `Wallet::boxes()`, `balance()` and `status()` use it, with the same results as
 the CLI commands; `$w->node()` gives the client on the wallet's node URL(s) and network.
 
 ```php
-require 'php/ErgoNode.php';
+use Ergo\Node;
 
-$n = new ErgoNode();                                   // ERGO_NODE_URL env, else https://sv1.erg.vn (mainnet)
-$n = new ErgoNode('https://sv1.erg.vn,https://node2.example', 'mainnet'); // or an array; failover in that order
+$n = new Node();                                       // ERGO_NODE_URL env, else https://sv1.erg.vn (mainnet)
+$n = new Node('https://sv1.erg.vn,https://node2.example', 'mainnet');    // or an array; failover in that order
 $n->height();                                          // full height of the node
 $n->boxes('9h...');                                    // all unspent boxes (mempool-aware), paged by 500
 $n->boxes('9h...', limit: 50, newestFirst: true);      // newest 50 only (one request): for untrusted addresses
@@ -371,46 +376,54 @@ $n->get('/blockchain/box/byId/' . $boxId);             // any node GET; null on 
 $n->post('/blockchain/balance', '9h...');              // any node POST, body JSON-encoded
 ```
 
-Errors are `RuntimeException` (`no Ergo node answered: ...` when every node failed; `node 400: ...` for a request
-the node refuses, not retried elsewhere). JSON is decoded with `JSON_BIGINT_AS_STRING`.
+Errors are `NodeError`: reason `NodeError::UNAVAILABLE` when every node failed, `NO_INDEX` for a node without the extra
+index, null for a request the node refuses (`node 400: ...`, not retried elsewhere). `status()` results are the
+constants `Node::CONFIRMED`, `PENDING`, `NOT_FOUND`, `DROPPED`, `CONFLICT`. JSON is decoded with `JSON_BIGINT_AS_STRING`.
 
-### Register values in PHP (`ErgoRegister`)
+### Register values in PHP (`Ergo\Register`)
 
 Serialized register constants without the CLI: build values for `send()`/`build()` (`'hex:' . ...`) and read the
 registers of node boxes. Same bytes as Fleet / sigmastate.
 
 ```php
-require 'php/ErgoRegister.php';
+use Ergo\Register;
 
-ErgoRegister::byte(1);                 // '0201'
-ErgoRegister::int(-1);                 // '0401'   (also short(), long(), bool())
-ErgoRegister::bytes(bin2hex('hi'));    // '0e026869'  Coll[Byte] from hex
-ErgoRegister::sigmaProp('9h...');      // '08cd02...' P2PK address (or 33-byte pubkey hex); testnet: sigmaProp($a, 'testnet')
-ErgoRegister::groupElement($pkHex);    // '0702...'
-$w->send($p2s, '1000000', regs: ['R4' => 'hex:' . ErgoRegister::byte(1)]);
+Register::byte(1);                 // '0201'
+Register::int(-1);                 // '0401'   (also short(), long(), bool())
+Register::bytes(bin2hex('hi'));    // '0e026869'  Coll[Byte] from hex
+Register::sigmaProp('9h...');      // '08cd02...' P2PK address (or 33-byte pubkey hex); testnet: sigmaProp($a, 'testnet')
+Register::groupElement($pkHex);    // '0702...'
+$w->send($p2s, '1000000', registers: ['R4' => 'byte:1']); // or 'hex:' . Register::byte(1)
 
-ErgoRegister::decode($box['additionalRegisters']['R4']);  // ['type' => 'Byte', 'value' => 1]
+Register::decode($box['additionalRegisters']['R4']);  // ['type' => 'Byte', 'value' => 1]
 // Coll[Byte] -> hex, GroupElement / SigmaProp -> pubkey hex; takes hex or the node's {serializedValue, ...}
 // throws InvalidArgumentException on bad hex, other types (tuples, nested collections...) or trailing bytes
-ErgoWallet::publicKey('9h...');        // 33-byte pubkey hex of a P2PK address, null otherwise (offline)
+Wallet::publicKey('9h...');        // 33-byte pubkey hex of a P2PK address, null otherwise (offline)
 ```
 
 Unit conversion (string math, no floats, so no rounding errors):
 
 ```php
-ErgoWallet::toNano('1.5');          // '1500000000'
-ErgoWallet::fromNano('1100000');    // '0.0011'
-ErgoWallet::toNano('1.5', 2);       // '150'  (token with decimals = 2)
-ErgoWallet::fromNano($b['nanoErgs']);
-ErgoWallet::blake2b256('abc');      // hex, = blake2b256() in ErgoScript; for hex input pass hex2bin($hex)
+Wallet::toNano('1.5');          // '1500000000'
+Wallet::fromNano('1100000');    // '0.0011'
+Wallet::toNano('1.5', 2);       // '150'  (token with decimals = 2)
+Wallet::fromNano($b['nanoErgs']);
+Wallet::blake2b256('abc');      // hex, = blake2b256() in ErgoScript; for hex input pass hex2bin($hex)
 
-$w->send($to, ErgoWallet::toNano('0.5'));
+$w->send($to, Wallet::toNano('0.5'));
 ```
 
 Passing more decimals than allowed (e.g. `'0.0000000001'` ERG) throws `InvalidArgumentException` instead of rounding.
 
-Errors are thrown as `RuntimeException`; an error the CLI reports is an `ErgoWalletError` (a `RuntimeException`) whose `$reason` holds the code (`ErgoWalletError::INSUFFICIENT_INPUTS`, `ErgoWalletError::BOX_PENDING`) or null. JSON is decoded with `JSON_BIGINT_AS_STRING`,
-so numbers larger than `PHP_INT_MAX` come back as strings.
+### Upgrading from 1.x
+
+The classes moved to the `Ergo\` namespace; the old global names (`ErgoWallet`, `ErgoNode`, `ErgoRegister`,
+`ErgoWalletError`) are aliases of the same classes and `require 'php/ErgoWallet.php'` still works. Renamed, the old
+names still accepted with an `E_USER_DEPRECATED` notice: `Wallet` constructor `script:` → `cli:`, `node:` → `nodeBin:`;
+`send()` `boxes:` → `inputs:`, `regs:` → `registers:`, `boxLast:` → `inputsLast:`, `ext:` → `extension:`, `dataBoxes:` →
+`dataInputs:`; `newWallet()` → `Wallet::create()`. Changed: `addressInfo()` / `addressFromTree()` are static (plain PHP);
+amounts out of `balance()` and `send()` are strings; bad arguments to `Node` throw `InvalidArgumentException` (was
+`RuntimeException`) and node failures `NodeError`; a network other than `'mainnet'`/`'testnet'` is refused.
 
 ## Current limitations
 

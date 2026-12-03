@@ -91,7 +91,7 @@ final class HeadsOrTails
     {
         $c = $this->contracts();
         $gameHash = ErgoWallet::blake2b256(hex2bin($c['game']['ergoTree']));
-        return $p1->send($c['create']['address'], (string)$this->price, index: $index, regs: [
+        return $p1->send($c['create']['address'], (string)$this->price, index: $index, registers: [
             'R4' => "bytes:$gameHash",
             'R5' => 'bytes:' . self::answerHash($secret, $choice),
         ]);
@@ -100,7 +100,7 @@ final class HeadsOrTails
     /** Player 2 joins by spending the create box. Returns send result; gameBox = outputBoxIds[0]. */
     public function join(ErgoWallet $p2, string $createBox, string $answerHash, string $p2Choice, int $index = 0): array
     {
-        return $p2->send($this->contracts()['game']['address'], (string)(2 * $this->price), index: $index, boxes: [$createBox], regs: [
+        return $p2->send($this->contracts()['game']['address'], (string)(2 * $this->price), index: $index, inputs: [$createBox], registers: [
             'R4' => 'bytes:' . bin2hex($p2Choice),
             'R5' => "bytes:$answerHash",
             'R6' => "pk:$this->p1Address",
@@ -116,8 +116,8 @@ final class HeadsOrTails
     public function withdraw(ErgoWallet $winner, int $winnerNo, string $gameBox, string $p1Choice, string $secret, int $index = 0): array
     {
         $to = $winnerNo === 1 ? $this->p1Address : $this->p2Address;
-        // boxLast: the game script reads INPUTS(INPUTS.size-1), so the game box must stay last if a wallet box is added
-        return $winner->send($to, (string)(2 * $this->price - self::FEE), index: $index, boxes: [$gameBox], boxLast: true, regs: [
+        // inputsLast: the game script reads INPUTS(INPUTS.size-1), so the game box must stay last if a wallet box is added
+        return $winner->send($to, (string)(2 * $this->price - self::FEE), index: $index, inputs: [$gameBox], inputsLast: true, registers: [
             'R4' => 'bytes:' . bin2hex($p1Choice),
             'R5' => 'bytes:' . bin2hex($secret),
         ]);
@@ -126,7 +126,7 @@ final class HeadsOrTails
     /** After gameEnd, nobody joined: player 1 takes the stake back. Dummy R4..R8: the contract reads them in every branch. */
     public function refund(ErgoWallet $p1, string $createBox, int $index = 0): array
     {
-        return $p1->send($this->p1Address, (string)($this->price - self::FEE), index: $index, boxes: [$createBox], regs: [
+        return $p1->send($this->p1Address, (string)($this->price - self::FEE), index: $index, inputs: [$createBox], registers: [
             'R4' => 'bytes:', 'R5' => 'bytes:', 'R6' => "pk:$this->p1Address", 'R7' => 'long:0', 'R8' => 'int:0',
         ]);
     }
@@ -134,7 +134,7 @@ final class HeadsOrTails
     /** After gameEnd, player 1 never revealed: player 2 takes the pot. */
     public function claimTimeout(ErgoWallet $p2, string $gameBox, int $index = 0): array
     {
-        return $p2->send($this->p2Address, (string)(2 * $this->price - self::FEE), index: $index, boxes: [$gameBox], boxLast: true, regs: [
+        return $p2->send($this->p2Address, (string)(2 * $this->price - self::FEE), index: $index, inputs: [$gameBox], inputsLast: true, registers: [
             'R4' => 'bytes:', 'R5' => 'bytes:',
         ]);
     }

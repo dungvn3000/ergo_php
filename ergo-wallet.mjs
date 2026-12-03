@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { ErgoHDKey, Prover, generateMnemonic, validateMnemonic } from "@fleet-sdk/wallet";
 import { TransactionBuilder, OutputBuilder, InsufficientInputs, ErgoAddress, ErgoMessage, Network, RECOMMENDED_MIN_FEE_VALUE, SAFE_MIN_BOX_VALUE, estimateMinBoxValue } from "@fleet-sdk/core";
 import { hex } from "@fleet-sdk/crypto";
-import { SInt, SLong, SSigmaProp, SGroupElement, SColl, SByte } from "@fleet-sdk/serializer";
+import { SBool, SShort, SInt, SLong, SSigmaProp, SGroupElement, SColl, SByte } from "@fleet-sdk/serializer";
 
 const env = process.env;
 const testnet = env.ERGO_NETWORK === "testnet";
@@ -41,7 +41,7 @@ async function api(path, { body, ...init } = {}) {
     if (!res.ok) throw Object.assign(new Error(`node ${res.status}: ${text}`), { status: res.status });
     return parseJson(text);
   }
-  throw new Error(`no Ergo node answered: ${errors.join("; ")}`);
+  throw Object.assign(new Error(`no Ergo node answered: ${errors.join("; ")}`), { reason: "node_unavailable" });
 }
 const notFound = (e) => (e.status === 404 ? null : Promise.reject(e));
 
@@ -94,10 +94,14 @@ const isHex = (v, bytes) => /^([0-9a-fA-F]{2})+$/.test(v) && (!bytes || v.length
 
 // "name=type:value" -> [name, constant], for compile's named constants and --reg
 function parseConst(c) {
-  const m = /^(\w+)=(int|long|pk|bytes|hex):(.*)$/.exec(c);
-  const fail = () => { throw new Error(`expected name=<int|long|pk|bytes|hex>:value, got: ${c}`); };
+  const m = /^(\w+)=(bool|byte|short|int|long|pk|bytes|hex):(.*)$/.exec(c);
+  const fail = () => { throw new Error(`expected name=<bool|byte|short|int|long|pk|bytes|hex>:value, got: ${c}`); };
   if (!m) fail();
   const [, name, type, v] = m;
+  const small = (bits) => /^-?\d+$/.test(v) && Number(v) >= -(2 ** (bits - 1)) && Number(v) < 2 ** (bits - 1) ? Number(v) : fail();
+  if (type === "bool") return v === "true" || v === "false" ? [name, SBool(v === "true")] : fail();
+  if (type === "byte") return [name, SByte(small(8))];
+  if (type === "short") return [name, SShort(small(16))];
   if (type === "int") return /^-?\d+$/.test(v) && (Number(v) | 0) === Number(v) ? [name, SInt(Number(v))] : fail();
   if (type === "long") return /^-?\d+$/.test(v) && BigInt.asIntN(64, BigInt(v)) === BigInt(v) ? [name, SLong(BigInt(v))] : fail(); // int64 only
   if (type === "pk") {
