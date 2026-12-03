@@ -4,7 +4,7 @@
   "description": "Ergo wallet CLI (Fleet SDK) with a PHP wrapper: create wallets, send ERG/tokens, compile and spend ErgoScript contracts. Single-binary build, mnemonic via env.",
   "main": "index.js",
   "scripts": {
-    "test": "node test.mjs && vendor/bin/phpunit && node example/test-headsortails.mjs",
+    "test": "node test.mjs && vendor/bin/phpunit && node example/test-headsortails.mjs && node example/run-examples.mjs",
     "build": "bun build --compile --minify ergo-wallet.mjs --outfile dist/ergo-wallet",
     "build:linux": "bun build --compile --minify --target=bun-linux-x64 ergo-wallet.mjs --outfile dist/ergo-wallet-linux-x64 && bun build --compile --minify --target=bun-linux-arm64 ergo-wallet.mjs --outfile dist/ergo-wallet-linux-arm64",
     "test:bin": "npm run build && ERGO_CLI=dist/ergo-wallet npm test"

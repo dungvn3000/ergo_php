@@ -101,7 +101,10 @@ export async function startFakeNode({ height = 1_500_000 } = {}) {
     "POST /blockchain/balance": (_, q, body) => {
       const tree = ErgoAddress.decode(JSON.parse(body)).ergoTree;
       const sum = (bs) => String(bs.filter((b) => b.ergoTree === tree).reduce((s, b) => s + BigInt(b.value), 0n));
-      return { confirmed: { nanoErgs: sum([...boxes.values()].filter((b) => !spent.has(b.boxId))), tokens: [] }, unconfirmed: { nanoErgs: sum(poolOutputs()), tokens: [] } };
+      const tokens = (bs) => [...bs.filter((b) => b.ergoTree === tree).flatMap((b) => b.assets ?? []).reduce((m, t) => m.set(t.tokenId, (m.get(t.tokenId) ?? 0n) + BigInt(t.amount)), new Map())]
+        .map(([tokenId, amount]) => ({ tokenId, amount: String(amount), name: null, decimals: null }));
+      const confirmed = [...boxes.values()].filter((b) => !spent.has(b.boxId));
+      return { confirmed: { nanoErgs: sum(confirmed), tokens: tokens(confirmed) }, unconfirmed: { nanoErgs: sum(poolOutputs()), tokens: tokens(poolOutputs()) } };
     },
     "GET /test/height": (_, q) => ((height = Number(q.get("h"))), {}), // test-only: move the chain (PHP tests)
     "POST /transactions": (_, q, body) => {

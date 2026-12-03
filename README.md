@@ -16,6 +16,7 @@ npm test        # all tests (no network needed):
                 #   test.mjs                 CLI: send ERG/tokens, timelock/pinlock contracts, mempool, status (fake node: fake-node.mjs)
                 #   vendor/bin/phpunit       PHP: Ergo\Wallet, Node, addresses (php/tests, fake CLI, checks args/env/errors)
                 #   example/test-headsortails.mjs  HeadsOrTails via the CLI and via example/HeadsOrTails.php, verified with sigmastate
+                #   example/run-examples.mjs       every example/NN-*.php against the fake node
 ```
 
 ## Build a single executable (no Node needed on the server)
@@ -282,6 +283,9 @@ A `--box` that is being spent by another pending tx fails with `being spent by a
 Change goes back to the sending address. Tokens in the inputs are kept in the change.
 
 ## Using from PHP
+
+Runnable examples for every feature are in [`example/`](example/README.md) (`node example/run-examples.mjs` plays them all
+against a fake node).
 
 Classes (namespace `Ergo\`): `Wallet` (CLI wrapper + offline helpers), `Node` (node reads, plain PHP), `Register`
 (register codec), `Network`, and the errors `WalletError` / `NodeError`. With Composer (from GitHub):
