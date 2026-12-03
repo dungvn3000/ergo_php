@@ -270,23 +270,32 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
 {
   const DEAD = "http://127.0.0.1:9";
   // async: the fake node runs in this process and must keep answering
-  const php = (code, urls = node.url) => new Promise((ok) => execFile("php", ["-r", `require "php/autoload.php"; $n = new Ergo\\Node(${JSON.stringify(urls)}); try { echo json_encode(${code}); } catch (Throwable $e) { echo json_encode(["error" => $e->getMessage()]); }`], (_, o) => ok(JSON.parse(o))));
+  const php = (code, urls = node.url) => new Promise((ok) => execFile("php", ["-r", `require "php/autoload.php"; $n = new Ergo\\Node(${JSON.stringify(urls)}); try { echo json_encode(${code}); } catch (Throwable $e) { echo json_encode(["error" => $e->getMessage(), "class" => get_class($e), "reason" => property_exists($e, "reason") ? $e->reason : null]); }`], (_, o) => ok(JSON.parse(o))));
   const ids = (bs) => (Array.isArray(bs) ? bs.map((b) => b.boxId).sort() : assert.fail(JSON.stringify(bs)));
   assert.deepEqual(ids(await php(`$n->boxes("${me}")`)), ids((await cli("boxes", me)).r.boxes), "boxes as the CLI");
   assert.equal((await php(`$n->boxes("${me}", 1, true)`)).length, 1, "limit");
   assert.deepEqual(await php(`$n->status("${s1.r.txId}")`), (await cli("status", s1.r.txId)).r, "status as the CLI");
   assert.equal((await php(`$n->status("${"a".repeat(64)}")`)).status, "not_found");
   assert.equal(String((await php(`$n->balance("${me}")`)).nanoErgs), String((await cli("balance", me)).r.nanoErgs), "balance as the CLI");
-  assert.match((await php(`$n->boxes("xyz")`)).error, /invalid address/);
+  // amounts come out as strings (not compared through String() above: an int would slip through)
+  const b = `$n->balance("${me}")`;
+  assert.deepEqual(await php(`[gettype(${b}["nanoErgs"]), gettype(${b}["unconfirmed"]["nanoErgs"]), gettype(${b}["tokens"][0]["amount"])]`), ["string", "string", "string"]);
+  const bad = await php(`$n->boxes("xyz")`);
+  assert.deepEqual([bad.class, bad.reason], ["InvalidArgumentException", null]);
+  assert.match(bad.error, /invalid address/);
   assert.match((await php(`$n->boxes("${me}", 0)`)).error ?? "", /limit must be at least 1/);
   assert.equal(await php(`$n->height()`, `${DEAD}, ${node.url}`), node.height, "a dead node is skipped");
-  assert.match((await php(`$n->height()`, DEAD)).error, /no Ergo node answered/);
+  const dead = await php(`$n->height()`, DEAD);
+  assert.match(dead.error, /no Ergo node answered/);
+  assert.deepEqual([dead.class, dead.reason], ["Ergo\\NodeError", "node_unavailable"]);
   // a node without the extra index answers 404 on /blockchain: an error, not an empty wallet
   const noIndex = createServer((_, res) => { res.statusCode = 404; res.end("{}"); });
   await new Promise((ok) => noIndex.listen(0, "127.0.0.1", ok));
   const noIndexUrl = `http://127.0.0.1:${noIndex.address().port}`;
   for (const call of [`$n->boxes("${me}")`, `$n->boxes("${me}", 5, true)`, `$n->balance("${me}")`]) {
-    assert.match((await php(call, noIndexUrl)).error ?? "", /extra index/, call);
+    const e = await php(call, noIndexUrl);
+    assert.match(e.error ?? "", /extra index/, call);
+    assert.deepEqual([e.class, e.reason], ["Ergo\\NodeError", "no_index"], call);
   }
   noIndex.close();
   const viaCli = await new Promise((ok) => execFile(BIN, [...PRE, "status", s1.r.txId], { env: { ...env, ERGO_NODE_URL: `${DEAD},${node.url}` } }, (_, o) => ok(JSON.parse(o))));
@@ -433,14 +442,46 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   const down = await new Promise((ok) => execFile(BIN, [...PRE, "send", "--to", to, "--amount", "1000000"], { env: { ...env, ERGO_NODE_URL: "http://127.0.0.1:1" } }, (_, o) => ok(JSON.parse(o))));
   assert.equal(down.reason, "node_unavailable", JSON.stringify(down));
 
+  // --reg bool: / byte: / short: give the same bytes as Fleet's serializer (and PHP's Register); out of range is refused
+  ({ r } = await dry("--to", to, "--amount", "1000000", "--reg", "R4=bool:true", "--reg", "R5=byte:-128", "--reg", "R6=short:32767", "--reg", "R7=short:-300"));
+  assert.ok(valid(r.tx));
+  assert.deepEqual(["R4", "R5", "R6", "R7"].map((k) => r.tx.outputs[0].additionalRegisters[k]), [SBool(true).toHex(), SByte(-128).toHex(), SShort(32767).toHex(), SShort(-300).toHex()]);
+  const regPhp = await new Promise((ok) => execFile("php", ["-r", `require "php/autoload.php"; echo json_encode([Ergo\\Register::bool(true), Ergo\\Register::byte(-128), Ergo\\Register::short(32767), Ergo\\Register::short(-300)]);`], (_, o) => ok(JSON.parse(o))));
+  assert.deepEqual(regPhp, ["R4", "R5", "R6", "R7"].map((k) => r.tx.outputs[0].additionalRegisters[k]), "PHP Register = CLI");
+  for (const bad of ["bool:yes", "bool:1", "byte:128", "byte:-129", "byte:1.5", "short:32768", "short:-32769", "short:"]) {
+    assert.match((await dry("--to", to, "--amount", "1000000", "--reg", `R4=${bad}`)).r.error ?? "", /expected name=/, bad);
+  }
+
+  // --fee: a custom fee is the fee output, and ERG still balances
+  ({ r } = await dry("--to", to, "--amount", "1000000", "--fee", "2000000"));
+  assert.ok(valid(r.tx));
+  assert.equal(String(r.fee), "2000000");
+  const FEE_TREE = "1005040004000e36100204a00b08cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ea02d192a39a8cc7a701730073011001020402d19683030193a38cc7b2a57300000193c2b2a57301007473027303830108cdeeac93b1a57304";
+  assert.deepEqual(r.tx.outputs.filter((o) => o.ergoTree === FEE_TREE).map((o) => String(o.value)), ["2000000"], "one fee output of 2000000");
+  assert.equal(sum(r.tx, (o) => BigInt(o.value)), await (async () => (await Promise.all(r.tx.inputs.map((i) => nodeBox(i.boxId)))).reduce((s, b) => s + BigInt(b.value), 0n))(), "ERG balances");
+  assert.match((await dry("--to", to, "--amount", "1000000", "--fee", "abc")).r.error, /--fee must be/);
+
+  // option combinations: --all takes no --mint/--burn; --mint to another address is fine
+  assert.match((await dry("--to", to, "--all", "--mint", "5")).r.error, /--all/);
+  assert.match((await dry("--to", to, "--all", "--burn", `${TOKEN}:1`)).r.error, /--all/);
+  ({ r } = await dry("--to", to, "--mint", "5", "--name", "Gift"));
+  assert.ok(valid(r.tx));
+  assert.equal(r.tx.outputs[0].ergoTree, (await cli("address-info", to)).r.ergoTree, "minted on the --to output");
+  assert.equal(r.tx.outputs[0].assets[0].tokenId, r.mintedTokenId);
+
   // address-info / min-value (offline)
   ({ r } = await cli("address-info", me));
   assert.deepEqual([r.type, r.ergoTree, r.publicKey, r.network], ["P2PK", key.address.ergoTree, hex.encode(key.publicKey), "mainnet"]);
   ({ r } = await cli("address-info", "--tree", lockTree));
   assert.deepEqual([r.type, r.publicKey, (await cli("address-info", r.address)).r.ergoTree], ["P2S", null, lockTree]);
   assert.match((await cli("address-info", "xyz")).r.error, /invalid address/);
+  assert.match((await cli("address-info", "--tree", "zz")).r.error, /--tree must be ergoTree hex/);
   const plain = BigInt((await cli("min-value", "--to", me)).r.nanoErgs), withToken = BigInt((await cli("min-value", "--to", me, "--token", `${TOKEN}:1`)).r.nanoErgs);
   assert.ok(plain > 0n && withToken > plain, `a token makes the box bigger: ${plain} ${withToken}`);
+  const withReg = BigInt((await cli("min-value", "--to", me, "--reg", "R4=bytes:" + "ab".repeat(100))).r.nanoErgs);
+  assert.equal(withReg - plain, 360n * 102n, "a 102-byte register adds 102 x 360 nanoERG");
+  assert.match((await cli("min-value", "--to", me, "--reg", "R4=nope:1")).r.error, /expected name=/);
+  assert.match((await cli("min-value", "--to", "xyz")).r.error, /invalid address/);
 }
 
 node.close();
