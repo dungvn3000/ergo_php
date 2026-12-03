@@ -11,9 +11,10 @@ NodeSource `node_22.x` repo). The PHP wrapper needs PHP 8.1+ with ext-curl (`Erg
 
 ```bash
 npm install
+composer install   # PHPUnit
 npm test        # all tests (no network needed):
                 #   test.mjs                 CLI: send ERG/tokens, timelock/pinlock contracts, mempool, status (fake node: fake-node.mjs)
-                #   php/test-ergowallet.php  PHP: unit conversion + ErgoWallet (fake CLI, checks args/env/errors)
+                #   vendor/bin/phpunit       PHP: unit conversion + ErgoWallet (php/tests, fake CLI, checks args/env/errors)
                 #   test-headsortails.mjs    HeadsOrTails via the CLI and via php/HeadsOrTails.php, verified with sigmastate
 ```
 

@@ -24,7 +24,7 @@ Cập nhật: 2026-12-02
 - [x] Số > 2^53 (token amount) giữ nguyên khi parse JSON từ node
 - [x] PHP: `ErgoWallet` (wrapper, `toNano`/`fromNano`, `blake2b256`), `HeadsOrTails`
 - [x] Contract đã chạy trên mainnet: TimeLock, PinLock, HeadsOrTails (một ván đầy đủ), gửi nối tiếp qua mempool
-- [x] Test (không cần mạng): `test.mjs`, `php/test-ergowallet.php`, `test-headsortails.mjs` với `fake-node.mjs` (mempool + xác minh sigmastate)
+- [x] Test (không cần mạng): `test.mjs`, PHPUnit (`php/tests`), `test-headsortails.mjs` với `fake-node.mjs` (mempool + xác minh sigmastate)
 - [x] `status` kèm input của tx (`--box` / `$inputs`): `dropped` (gửi lại an toàn) / `conflict` (+ `spentBy`)
 - [x] `ErgoRegister` (PHP): mã hoá/giải mã register (Boolean, Byte, Short, Int, Long, Coll[Byte], GroupElement, SigmaProp 1 khoá), khớp Fleet; `ErgoWallet::publicKey()`
 - [x] **Node dự phòng**: `ERGO_NODE_URL` nhận nhiều URL (dấu phẩy), node chết / timeout / 5xx thì chuyển node kế (CLI + PHP)
