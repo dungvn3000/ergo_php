@@ -1,12 +1,13 @@
-// HeadsOrTails flow (ergo-fleet-sdk-example/HeadsOrTails) through the CLI and through php/HeadsOrTails.php, against
+// HeadsOrTails flow (ergo-fleet-sdk-example/HeadsOrTails) through the CLI and through example/HeadsOrTails.php, against
 // fake-node.mjs: every submitted tx has each input's script reduced by sigmastate and its proof verified.
-// Run: node test-headsortails.mjs
+// Run: node example/test-headsortails.mjs
 import assert from "node:assert";
 import { execFile } from "node:child_process";
 import { ErgoHDKey, generateMnemonic } from "@fleet-sdk/wallet";
 import { RECOMMENDED_MIN_FEE_VALUE as FEE } from "@fleet-sdk/core";
 import { blake2b256, hex, utf8 } from "@fleet-sdk/crypto";
-import { startFakeNode } from "./fake-node.mjs";
+import { startFakeNode } from "../fake-node.mjs";
+process.chdir(new URL("..", import.meta.url).pathname); // repo root: ergo-wallet.mjs and example/ paths below are relative to it
 // ERGO_CLI=dist/ergo-wallet runs the tests against the compiled single-file binary
 const [BIN, ...PRE] = process.env.ERGO_CLI ? [process.env.ERGO_CLI] : ["node", "ergo-wallet.mjs"];
 
@@ -142,7 +143,7 @@ for (const [p1Choice, winner, to] of [[HEAD, 1, addr2], [TAIL, 0, addr1]]) {
 }
 
 // G. the PHP class plays against the same fake node through the real CLI; steps chain through the mempool (no mining)
-await new Promise((ok, fail) => execFile("php", ["php/test-headsortails.php"], { env }, (err, out, errOut) => {
+await new Promise((ok, fail) => execFile("php", ["example/test-headsortails.php"], { env }, (err, out, errOut) => {
   process.stdout.write(out);
   err ? fail(new Error(`php failed:\n${out}${errOut}`)) : ok();
 }));

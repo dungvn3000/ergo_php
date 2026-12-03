@@ -18,9 +18,6 @@ final class Wallet
     private const P2PK_TREE = '0008cd';
     private const P2SH_TREE = ['00ea02d193b4cbe4e3010e040004300e18', 'd40801'];
 
-    private ?string $cli;
-    private string $network;
-    private string $nodeBin;
     private ?Node $client = null;
 
     /**
@@ -28,20 +25,15 @@ final class Wallet
      * $mnemonic: null = ERGO_MNEMONIC of this process's env, if set (a wallet meant to only read should run where it is not).
      * $nodeBin: the Node.js executable that runs the .mjs CLI (absolute path for cron).
      * $nodeUrl: Ergo node API (isExplorer=true), comma-separated for failover; null = ERGO_NODE_URL env, else mainnet https://sv1.erg.vn.
-     * Old names still work, deprecated: script: (= $cli), node: (= $nodeBin).
      */
     public function __construct(
-        ?string $cli = null,
+        private string $cli,
         private ?string $mnemonic = null,
-        string $network = Network::MAINNET,
-        string $nodeBin = 'node',
+        private string $network = Network::MAINNET,
+        private string $nodeBin = 'node',
         private ?string $nodeUrl = null,
-        mixed ...$legacy,
     ) {
-        $legacy = self::legacy($legacy, ['script' => 'cli', 'node' => 'nodeBin']);
-        $this->cli = $legacy['cli'] ?? $cli ?? throw new InvalidArgumentException('the CLI path ($cli) is required');
-        $this->nodeBin = $legacy['nodeBin'] ?? $nodeBin;
-        $this->network = Network::check($network);
+        Network::check($network);
     }
 
     /** A wallet with a fresh mnemonic ($words: 12, 15, 18, 21 or 24). Save ->mnemonic() somewhere safe. */
@@ -50,14 +42,6 @@ final class Wallet
         $w = new self($cli, null, $network, $nodeBin, $nodeUrl);
         $w->mnemonic = $w->generateMnemonic($words);
         return $w;
-    }
-
-    /** @deprecated use Wallet::create(): this replaces the mnemonic of the wallet it is called on. */
-    public function newWallet(int $words = 15): static
-    {
-        trigger_error('Ergo\Wallet::newWallet() is deprecated, use Wallet::create()', E_USER_DEPRECATED);
-        $this->mnemonic = $this->generateMnemonic($words);
-        return $this;
     }
 
     public function mnemonic(): ?string { return $this->mnemonic; }
@@ -238,8 +222,6 @@ final class Wallet
      * $burn: [tokenId => amount] destroyed on purpose.
      * $extension: context variables on the $inputs, [n => 'type:value'] (read by getVar[T](n)).
      * $dataInputs: box ids read by the contracts (CONTEXT.dataInputs), not spent.
-     * Old names still work, deprecated: boxes: (= $inputs), regs: (= $registers), boxLast: (= $inputsLast), ext: (= $extension),
-     * dataBoxes: (= $dataInputs).
      */
     public function send(
         ?string $to,
@@ -256,11 +238,7 @@ final class Wallet
         array $burn = [],
         array $extension = [],
         array $dataInputs = [],
-        mixed ...$legacy,
     ): array {
-        $legacy = self::legacy($legacy, ['boxes' => 'inputs', 'regs' => 'registers', 'boxLast' => 'inputsLast', 'ext' => 'extension', 'dataBoxes' => 'dataInputs']);
-        [$inputs, $registers, $inputsLast, $extension, $dataInputs] = [$legacy['inputs'] ?? $inputs, $legacy['registers'] ?? $registers,
-            $legacy['inputsLast'] ?? $inputsLast, $legacy['extension'] ?? $extension, $legacy['dataInputs'] ?? $dataInputs];
         $args = ['send', ...self::indexArgs($index)];
         if ($mint !== null) {
             $args[] = '--mint=' . ($mint['amount'] ?? throw new InvalidArgumentException('mint needs an amount'));
@@ -330,21 +308,6 @@ final class Wallet
         foreach (['amount', 'fee'] as $k) if (isset($r[$k])) $r[$k] = (string) $r[$k];
         foreach (['tokens', 'outs', 'burned'] as $k) foreach ($r[$k] ?? [] as $i => $x) if (isset($x['amount'])) $r[$k][$i]['amount'] = (string) $x['amount'];
         return $r;
-    }
-
-    /**
-     * Arguments passed under an old (renamed) parameter name: [new name => value], with a deprecation notice. Anything
-     * else left over is an error, as PHP itself would raise for an unknown named argument.
-     */
-    private static function legacy(array $legacy, array $renamed): array
-    {
-        $out = [];
-        foreach ($legacy as $name => $value) {
-            if (!is_string($name) || !isset($renamed[$name])) throw new \Error(is_string($name) ? "Unknown named parameter \$$name" : 'Too many arguments');
-            trigger_error("parameter \$$name is deprecated, use \${$renamed[$name]}", E_USER_DEPRECATED);
-            $out[$renamed[$name]] = $value;
-        }
-        return $out;
     }
 
     /** $index: one address index, or several of the same mnemonic ([0, 1]): their boxes are all spendable, change goes to the first. */

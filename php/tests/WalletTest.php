@@ -161,36 +161,11 @@ final class WalletTest extends TestCase
         Wallet::create(__DIR__ . '/fake-cli.php', 13, nodeBin: PHP_BINARY);
     }
 
-    public function testNewWalletIsDeprecatedButWorks(): void
-    {
-        $w = self::fake('old words');
-        [$r, $notes] = self::deprecations(fn () => $w->newWallet(12));
-        $this->assertSame([$w, 'new --strength 128'], [$r, $w->mnemonic()]);
-        $this->assertStringContainsString('Wallet::create()', $notes[0]);
-    }
-
-    public function testOldParameterNamesStillWork(): void
-    {
-        [$r, $notes] = self::deprecations(fn () => self::fake()->send('9to', '1', boxes: ['b'], regs: ['R4' => 'int:1'], boxLast: true, ext: [0 => 'int:2'], dataBoxes: ['d']));
-        $this->assertSame(self::fake()->send('9to', '1', inputs: ['b'], registers: ['R4' => 'int:1'], inputsLast: true, extension: [0 => 'int:2'], dataInputs: ['d'])['args'], $r['args']);
-        $this->assertCount(5, $notes);
-        $this->assertStringContainsString('$regs is deprecated, use $registers', implode("\n", $notes));
-        [$w, $notes] = self::deprecations(fn () => new Wallet(script: __DIR__ . '/fake-cli.php', node: PHP_BINARY));
-        $this->assertSame('mainnet', $w->compile('x')['network'], 'script: and node: map to $cli and $nodeBin');
-        $this->assertCount(2, $notes);
-    }
-
-    public function testUnknownNamedArgumentIsStillAnError(): void
+    public function testUnknownNamedArgumentIsAnError(): void
     {
         $this->expectException(Error::class);
         $this->expectExceptionMessage('Unknown named parameter $nope');
         self::fake()->send('9to', '1', nope: 1);
-    }
-
-    public function testCliIsRequired(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        new Wallet();
     }
 
     public function testNetworkIsChecked(): void
@@ -238,21 +213,6 @@ final class WalletTest extends TestCase
             try { $f(); $this->fail('no exception'); } catch (InvalidArgumentException) { $this->addToAssertionCount(1); } // checked before any request
         }
         $this->assertSame(['confirmed', 'pending', 'not_found', 'dropped', 'conflict'], [Node::CONFIRMED, Node::PENDING, Node::NOT_FOUND, Node::DROPPED, Node::CONFLICT]);
-    }
-
-    public function testOldClassNamesAreAliases(): void
-    {
-        $this->assertInstanceOf(ErgoWallet::class, self::fake());
-        $this->assertSame(Wallet::class, (new ReflectionClass('ErgoWallet'))->getName());
-        $this->assertSame([Node::class, Ergo\Register::class, WalletError::class], [(new ReflectionClass('ErgoNode'))->getName(), (new ReflectionClass('ErgoRegister'))->getName(), (new ReflectionClass('ErgoWalletError'))->getName()]);
-    }
-
-    /** [result of $f, deprecation messages it raised] */
-    private static function deprecations(callable $f): array
-    {
-        $notes = [];
-        set_error_handler(function (int $no, string $msg) use (&$notes) { $notes[] = $msg; return true; }, E_USER_DEPRECATED);
-        try { return [$f(), &$notes]; } finally { restore_error_handler(); }
     }
 
     public function testNoShell(): void

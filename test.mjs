@@ -266,11 +266,11 @@ node.mine();
 const spentInfo = await (await fetch(`${node.url}/blockchain/box/byId/${wallet.boxId}`)).json();
 assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransactionId of a box spent on chain");
 
-// ---- ErgoNode (PHP, no CLI process): same answers as the CLI; dead or failing nodes skipped (PHP and CLI)
+// ---- Ergo\Node (PHP, no CLI process): same answers as the CLI; dead or failing nodes skipped (PHP and CLI)
 {
   const DEAD = "http://127.0.0.1:9";
   // async: the fake node runs in this process and must keep answering
-  const php = (code, urls = node.url) => new Promise((ok) => execFile("php", ["-r", `require "php/ErgoNode.php"; $n = new ErgoNode(${JSON.stringify(urls)}); try { echo json_encode(${code}); } catch (Throwable $e) { echo json_encode(["error" => $e->getMessage()]); }`], (_, o) => ok(JSON.parse(o))));
+  const php = (code, urls = node.url) => new Promise((ok) => execFile("php", ["-r", `require "php/autoload.php"; $n = new Ergo\\Node(${JSON.stringify(urls)}); try { echo json_encode(${code}); } catch (Throwable $e) { echo json_encode(["error" => $e->getMessage()]); }`], (_, o) => ok(JSON.parse(o))));
   const ids = (bs) => (Array.isArray(bs) ? bs.map((b) => b.boxId).sort() : assert.fail(JSON.stringify(bs)));
   assert.deepEqual(ids(await php(`$n->boxes("${me}")`)), ids((await cli("boxes", me)).r.boxes), "boxes as the CLI");
   assert.equal((await php(`$n->boxes("${me}", 1, true)`)).length, 1, "limit");
@@ -298,7 +298,7 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   const box = node.fund(key.address.ergoTree, 50_000_000);
   const a = (await dry("--box", box.boxId)).r; // signed, never submitted: as if dropped from the mempool
   const both = async () => [(await cli("status", a.txId, "--box", box.boxId)).r, await (async () => {
-    return new Promise((ok) => execFile("php", ["-r", `require "php/ErgoNode.php"; echo json_encode((new ErgoNode("${node.url}"))->status("${a.txId}", ["${box.boxId}"]));`], (_, o) => ok(JSON.parse(o))));
+    return new Promise((ok) => execFile("php", ["-r", `require "php/autoload.php"; echo json_encode((new Ergo\\Node("${node.url}"))->status("${a.txId}", ["${box.boxId}"]));`], (_, o) => ok(JSON.parse(o))));
   })()];
   for (const r of await both()) assert.deepEqual(r, { txId: a.txId, status: "dropped" }, "inputs untouched: dropped");
   assert.equal((await cli("status", a.txId)).r.status, "not_found", "without inputs: not_found as before");
@@ -309,14 +309,14 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   // every input is checked: an unseen one first does not hide a conflict on the next
   const unseenBox = "f".repeat(64);
   assert.deepEqual((await cli("status", a.txId, "--box", unseenBox, "--box", box.boxId)).r, { txId: a.txId, status: "conflict", spentBy: b.txId });
-  const phpStatus = (inputs) => new Promise((ok) => execFile("php", ["-r", `require "php/ErgoNode.php"; echo json_encode((new ErgoNode("${node.url}"))->status("${a.txId}", ${JSON.stringify(inputs)}));`], (_, o) => ok(JSON.parse(o))));
+  const phpStatus = (inputs) => new Promise((ok) => execFile("php", ["-r", `require "php/autoload.php"; echo json_encode((new Ergo\\Node("${node.url}"))->status("${a.txId}", ${JSON.stringify(inputs)}));`], (_, o) => ok(JSON.parse(o))));
   assert.deepEqual(await phpStatus([unseenBox, box.boxId]), { txId: a.txId, status: "conflict", spentBy: b.txId });
   assert.equal((await phpStatus([unseenBox])).status, "not_found", "only unseen inputs: not provably dropped");
   assert.equal((await cli("status", b.txId, "--box", box.boxId)).r.status, "confirmed");
   assert.match((await cli("status", a.txId, "--box", "xyz")).r.error, /invalid --box id/);
 }
 
-// ---- ErgoRegister (PHP): same bytes as Fleet's serializer, and decode() reads them back
+// ---- Ergo\Register (PHP): same bytes as Fleet's serializer, and decode() reads them back
 {
   const cases = [
     ["byte(1)", SByte(1)], ["byte(0)", SByte(0)], ["byte(-128)", SByte(-128)], ["byte(127)", SByte(127)],
@@ -326,13 +326,13 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
     ['bytes("")', SColl(SByte, new Uint8Array())], [`bytes("${"ab".repeat(200)}")`, SColl(SByte, "ab".repeat(200))],
     [`sigmaProp("${me}")`, SSigmaProp(SGroupElement(key.publicKey))], [`groupElement("${hex.encode(key.publicKey)}")`, SGroupElement(key.publicKey)],
   ];
-  const code = `require "php/ErgoRegister.php"; $out = []; foreach ([${cases.map(([c]) => `fn () => ErgoRegister::${c}`).join(",")}] as $f) { $h = $f(); $out[] = [$h, ErgoRegister::decode($h)]; }
-    foreach (["", "zz", "0201ff", "0a00", "0e05ab", "0802", "0480808080808001", "0effffffffffffffffff01"] as $bad) { try { ErgoRegister::decode($bad); $out[] = "decoded $bad"; } catch (InvalidArgumentException) { $out[] = "refused"; } }
-    try { ErgoRegister::byte(128); $out[] = "no range check"; } catch (InvalidArgumentException) { $out[] = "refused"; }
-    $out[] = ErgoRegister::decode(["serializedValue" => "0201"]); $out[] = ErgoRegister::decode(ErgoRegister::long(PHP_INT_MAX))["value"] === PHP_INT_MAX && ErgoRegister::decode(ErgoRegister::long(PHP_INT_MIN))["value"] === PHP_INT_MIN; $out[] = ErgoWallet::publicKey("${me}"); $out[] = ErgoWallet::publicKey("${c.r.address}");
+  const code = `require "php/autoload.php"; $out = []; foreach ([${cases.map(([c]) => `fn () => Ergo\\Register::${c}`).join(",")}] as $f) { $h = $f(); $out[] = [$h, Ergo\\Register::decode($h)]; }
+    foreach (["", "zz", "0201ff", "0a00", "0e05ab", "0802", "0480808080808001", "0effffffffffffffffff01"] as $bad) { try { Ergo\\Register::decode($bad); $out[] = "decoded $bad"; } catch (InvalidArgumentException) { $out[] = "refused"; } }
+    try { Ergo\\Register::byte(128); $out[] = "no range check"; } catch (InvalidArgumentException) { $out[] = "refused"; }
+    $out[] = Ergo\\Register::decode(["serializedValue" => "0201"]); $out[] = Ergo\\Register::decode(Ergo\\Register::long(PHP_INT_MAX))["value"] === PHP_INT_MAX && Ergo\\Register::decode(Ergo\\Register::long(PHP_INT_MIN))["value"] === PHP_INT_MIN; $out[] = Ergo\\Wallet::publicKey("${me}"); $out[] = Ergo\\Wallet::publicKey("${c.r.address}");
     echo json_encode($out);`;
   const res = await new Promise((ok) => execFile("php", ["-r", code], (_, o, e) => ok(o ? JSON.parse(o) : assert.fail(e))));
-  cases.forEach(([c, k], i) => assert.equal(res[i][0], k.toHex(), `ErgoRegister::${c.slice(0, 40)}`));
+  cases.forEach(([c, k], i) => assert.equal(res[i][0], k.toHex(), `Ergo\\Register::${c.slice(0, 40)}`));
   assert.deepEqual(res.slice(0, 4).map((r) => r[1]), [{ type: "Byte", value: 1 }, { type: "Byte", value: 0 }, { type: "Byte", value: -128 }, { type: "Byte", value: 127 }]);
   assert.deepEqual([res[4][1], res[6][1].value, res[8][1].value], [{ type: "Short", value: -300 }, -1, -2147483648]);
   // Long extremes: JSON numbers past 2^53 lose precision in JS, so round-trip them in PHP
@@ -347,7 +347,7 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   assert.equal(res[n + 11], hex.encode(key.publicKey), "publicKey of a P2PK address");
   assert.equal(res[n + 12], null, "no public key in a P2S address");
   // the 5-byte Int form (naive encoders) reads the same as the 10-byte sign-extended form sigmastate writes
-  assert.deepEqual(await new Promise((ok) => execFile("php", ["-r", `require "php/ErgoRegister.php"; echo json_encode([ErgoRegister::decode("04feffffff0f")["value"], ErgoRegister::decode("04ffffffff0f")["value"]]);`], (_, o) => ok(JSON.parse(o)))), [2147483647, -2147483648]);
+  assert.deepEqual(await new Promise((ok) => execFile("php", ["-r", `require "php/autoload.php"; echo json_encode([Ergo\\Register::decode("04feffffff0f")["value"], Ergo\\Register::decode("04ffffffff0f")["value"]]);`], (_, o) => ok(JSON.parse(o)))), [2147483647, -2147483648]);
 }
 
 // ---- mint / burn (EIP-4), context variables (getVar), data inputs, messages, address utilities
@@ -420,7 +420,7 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   assert.equal((await cli("sign-message", "--message", "hello ergo", "--index", "1")).r.address, root.deriveChild(1).address.encode());
 
   // the same through PHP: a message starting with "-" survives the argv (--message=...)
-  const phpCode = `require "php/ErgoWallet.php"; $w = new ErgoWallet("ergo-wallet.mjs"); $s = $w->signMessage("-x y")["signature"];
+  const phpCode = `require "php/autoload.php"; $w = new Ergo\\Wallet("ergo-wallet.mjs"); $s = $w->signMessage("-x y")["signature"];
     echo json_encode([$w->verifyMessage("${me}", "-x y", $s), $w->verifyMessage("${me}", "-x z", $s), $w->addressInfo("${me}")["type"], $w->minBoxValue("${me}")]);`;
   assert.deepEqual(await new Promise((ok) => execFile("php", ["-r", phpCode], { env }, (_, o) => ok(JSON.parse(o)))), [true, false, "P2PK", String(plain0)]);
 

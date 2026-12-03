@@ -1,8 +1,10 @@
 <?php
-// HeadsOrTails game (ergo-fleet-sdk-example/HeadsOrTails) on top of ErgoWallet.
+// HeadsOrTails game (ergo-fleet-sdk-example/HeadsOrTails) on top of Ergo\Wallet: an example, not part of the library.
 // Choices are the raw strings "HEAD"/"TAIL"; secrets are raw strings. Hex conversion happens here.
 // The app must store per game: gameEnd, player 1's secret + choice (until reveal), createBox, gameBox.
-require_once __DIR__ . '/ErgoWallet.php';
+require_once __DIR__ . '/../php/autoload.php';
+
+use Ergo\Wallet;
 
 final class HeadsOrTails
 {
@@ -53,7 +55,7 @@ final class HeadsOrTails
 
     /** $price in nanoERG; $gameEnd = block height after which timeouts apply (e.g. current height + 30). */
     public function __construct(
-        private ErgoWallet $compiler,   // any wallet instance, only used to compile
+        private Wallet $compiler,   // any wallet instance, only used to compile
         private string $p1Address,
         private string $p2Address,
         private int $price,
@@ -63,7 +65,7 @@ final class HeadsOrTails
     /** blake2b256(secret ++ choice), what player 1 commits to. */
     public static function answerHash(string $secret, string $choice): string
     {
-        return ErgoWallet::blake2b256($secret . $choice);
+        return Wallet::blake2b256($secret . $choice);
     }
 
     /** 1 or 2: player 1 wins when the choices differ. */
@@ -87,10 +89,10 @@ final class HeadsOrTails
     }
 
     /** Player 1 opens the game. Keep $secret and $choice private until withdraw. Returns send result; createBox = outputBoxIds[0]. */
-    public function create(ErgoWallet $p1, string $secret, string $choice, int $index = 0): array
+    public function create(Wallet $p1, string $secret, string $choice, int $index = 0): array
     {
         $c = $this->contracts();
-        $gameHash = ErgoWallet::blake2b256(hex2bin($c['game']['ergoTree']));
+        $gameHash = Wallet::blake2b256(hex2bin($c['game']['ergoTree']));
         return $p1->send($c['create']['address'], (string)$this->price, index: $index, registers: [
             'R4' => "bytes:$gameHash",
             'R5' => 'bytes:' . self::answerHash($secret, $choice),
@@ -98,7 +100,7 @@ final class HeadsOrTails
     }
 
     /** Player 2 joins by spending the create box. Returns send result; gameBox = outputBoxIds[0]. */
-    public function join(ErgoWallet $p2, string $createBox, string $answerHash, string $p2Choice, int $index = 0): array
+    public function join(Wallet $p2, string $createBox, string $answerHash, string $p2Choice, int $index = 0): array
     {
         return $p2->send($this->contracts()['game']['address'], (string)(2 * $this->price), index: $index, inputs: [$createBox], registers: [
             'R4' => 'bytes:' . bin2hex($p2Choice),
@@ -113,7 +115,7 @@ final class HeadsOrTails
      * Player 1 reveals; the winner takes the pot. Must happen BEFORE gameEnd: after it the contract reduces to an OR
      * of two keys, which the CLI's single-key signer cannot prove.
      */
-    public function withdraw(ErgoWallet $winner, int $winnerNo, string $gameBox, string $p1Choice, string $secret, int $index = 0): array
+    public function withdraw(Wallet $winner, int $winnerNo, string $gameBox, string $p1Choice, string $secret, int $index = 0): array
     {
         $to = $winnerNo === 1 ? $this->p1Address : $this->p2Address;
         // inputsLast: the game script reads INPUTS(INPUTS.size-1), so the game box must stay last if a wallet box is added
@@ -124,7 +126,7 @@ final class HeadsOrTails
     }
 
     /** After gameEnd, nobody joined: player 1 takes the stake back. Dummy R4..R8: the contract reads them in every branch. */
-    public function refund(ErgoWallet $p1, string $createBox, int $index = 0): array
+    public function refund(Wallet $p1, string $createBox, int $index = 0): array
     {
         return $p1->send($this->p1Address, (string)($this->price - self::FEE), index: $index, inputs: [$createBox], registers: [
             'R4' => 'bytes:', 'R5' => 'bytes:', 'R6' => "pk:$this->p1Address", 'R7' => 'long:0', 'R8' => 'int:0',
@@ -132,7 +134,7 @@ final class HeadsOrTails
     }
 
     /** After gameEnd, player 1 never revealed: player 2 takes the pot. */
-    public function claimTimeout(ErgoWallet $p2, string $gameBox, int $index = 0): array
+    public function claimTimeout(Wallet $p2, string $gameBox, int $index = 0): array
     {
         return $p2->send($this->p2Address, (string)(2 * $this->price - self::FEE), index: $index, inputs: [$gameBox], inputsLast: true, registers: [
             'R4' => 'bytes:', 'R5' => 'bytes:',

@@ -1,5 +1,5 @@
 <?php
-// Self-check for HeadsOrTails.php. Run via `node test-headsortails.mjs` (it starts a fake node that verifies
+// Self-check for HeadsOrTails.php. Run via `node example/test-headsortails.mjs` (it starts a fake node that verifies
 // every submitted tx with sigmastate and sets ERGO_MNEMONIC / ERGO_NODE_URL). Not for a real network.
 require_once __DIR__ . '/HeadsOrTails.php';
 
@@ -12,7 +12,7 @@ $fails = function (callable $f, string $what) {
 };
 
 // both players from the test mnemonic: p1 = index 0, p2 = index 1 (a real app has one wallet per player)
-$w = new ErgoWallet(getenv('ERGO_CLI') ? realpath(getenv('ERGO_CLI')) : dirname(__DIR__) . '/ergo-wallet.mjs');
+$w = new Ergo\Wallet(getenv('ERGO_CLI') ? realpath(getenv('ERGO_CLI')) : dirname(__DIR__) . '/ergo-wallet.mjs');
 [$a1, $a2] = array_column($w->addresses(0, 2), 'address');
 $price = 2000000;
 

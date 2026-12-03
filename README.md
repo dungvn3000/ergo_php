@@ -15,7 +15,7 @@ composer install   # PHPUnit
 npm test        # all tests (no network needed):
                 #   test.mjs                 CLI: send ERG/tokens, timelock/pinlock contracts, mempool, status (fake node: fake-node.mjs)
                 #   vendor/bin/phpunit       PHP: Ergo\Wallet, Node, addresses (php/tests, fake CLI, checks args/env/errors)
-                #   test-headsortails.mjs    HeadsOrTails via the CLI and via php/HeadsOrTails.php, verified with sigmastate
+                #   example/test-headsortails.mjs  HeadsOrTails via the CLI and via example/HeadsOrTails.php, verified with sigmastate
 ```
 
 ## Build a single executable (no Node needed on the server)
@@ -239,13 +239,13 @@ send --index <P1> --box $CREATE_BOX --to $P1 --amount $((PRICE - 1100000)) \
 send --index <P2> --box $GAME_BOX --to $P2 --amount $((2*PRICE - 1100000)) --reg R4=bytes: --reg R5=bytes:
 ```
 
-`test-headsortails.mjs` runs all of the branches above through the CLI and verifies every input with the sigmastate interpreter.
+`example/test-headsortails.mjs` runs all of the branches above through the CLI and verifies every input with the sigmastate interpreter.
 
-PHP version: `php/HeadsOrTails.php` wraps the steps above. The app must store `gameEnd`, P1's secret and choice (keep them private until withdraw),
+PHP version: `example/HeadsOrTails.php` (an example, not part of the library or its autoload) wraps the steps above. The app must store `gameEnd`, P1's secret and choice (keep them private until withdraw),
 and the `outputBoxIds[0]` returned by each `send` (createGame box, game box).
 
 ```php
-require 'php/HeadsOrTails.php';
+require 'example/HeadsOrTails.php';
 $game = new HeadsOrTails($wallet, $p1Address, $p2Address, price: 2000000, gameEnd: $height + 30);
 
 $createBox = $game->create($p1Wallet, $secret, HeadsOrTails::HEAD)['outputBoxIds'][0];          // P1
@@ -417,13 +417,14 @@ Passing more decimals than allowed (e.g. `'0.0000000001'` ERG) throws `InvalidAr
 
 ### Upgrading from 1.x
 
-The classes moved to the `Ergo\` namespace; the old global names (`ErgoWallet`, `ErgoNode`, `ErgoRegister`,
-`ErgoWalletError`) are aliases of the same classes and `require 'php/ErgoWallet.php'` still works. Renamed, the old
-names still accepted with an `E_USER_DEPRECATED` notice: `Wallet` constructor `script:` → `cli:`, `node:` → `nodeBin:`;
-`send()` `boxes:` → `inputs:`, `regs:` → `registers:`, `boxLast:` → `inputsLast:`, `ext:` → `extension:`, `dataBoxes:` →
+Breaking changes in 2.0: the classes are in the `Ergo\` namespace (`ErgoWallet` → `Ergo\Wallet`, `ErgoNode` → `Ergo\Node`,
+`ErgoRegister` → `Ergo\Register`, `ErgoWalletError` → `Ergo\WalletError`); without Composer `require 'php/autoload.php'`
+(the `php/Ergo*.php` files are gone). Renamed: `Wallet` constructor `script:` → `cli:`, `node:` → `nodeBin:`; `send()`
+`boxes:` → `inputs:`, `regs:` → `registers:`, `boxLast:` → `inputsLast:`, `ext:` → `extension:`, `dataBoxes:` →
 `dataInputs:`; `newWallet()` → `Wallet::create()`. Changed: `addressInfo()` / `addressFromTree()` are static (plain PHP);
 amounts out of `balance()` and `send()` are strings; bad arguments to `Node` throw `InvalidArgumentException` (was
 `RuntimeException`) and node failures `NodeError`; a network other than `'mainnet'`/`'testnet'` is refused.
+HeadsOrTails moved to `example/`.
 
 ## Current limitations
 
