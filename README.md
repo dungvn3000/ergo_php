@@ -241,6 +241,17 @@ Change goes back to the sending address. Tokens in the inputs are kept in the ch
 
 ## Using from PHP
 
+With Composer (from GitHub; the classes stay global: `ErgoWallet`, `ErgoNode`, `ErgoRegister`, `ErgoWalletError`):
+
+```bash
+composer config repositories.ergo_php vcs https://github.com/dungvn3000/ergo_php
+composer require dungvn3000/ergo_php:dev-main
+npm ci --omit=dev --prefix vendor/dungvn3000/ergo_php   # the CLI's Node packages (Composer does not install them)
+```
+
+Then pass `vendor/dungvn3000/ergo_php/ergo-wallet.mjs` as the CLI path. Without Composer, `require 'php/ErgoWallet.php'`
+(and `php/ErgoRegister.php` for registers) works as well.
+
 ```php
 require 'php/ErgoWallet.php';
 

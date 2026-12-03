@@ -1,0 +1,16 @@
+{
+    "name": "dungvn3000/ergo_php",
+    "description": "PHP wrapper for an Ergo wallet CLI (Fleet SDK): wallets, ERG/token sends, ErgoScript contracts, multi-party txs, node client and register codec.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["ergo", "blockchain", "ergoscript", "wallet", "fleet-sdk"],
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-sodium": "*"
+    },
+    "autoload": {
+        "classmap": ["php/ErgoWallet.php", "php/ErgoNode.php", "php/ErgoRegister.php"]
+    }
+}
