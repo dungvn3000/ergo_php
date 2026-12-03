@@ -350,5 +350,89 @@ assert.match(spentInfo.spentTransactionId ?? "", /^[0-9a-f]{64}$/, "spentTransac
   assert.deepEqual(await new Promise((ok) => execFile("php", ["-r", `require "php/ErgoRegister.php"; echo json_encode([ErgoRegister::decode("04feffffff0f")["value"], ErgoRegister::decode("04ffffffff0f")["value"]]);`], (_, o) => ok(JSON.parse(o)))), [2147483647, -2147483648]);
 }
 
+// ---- mint / burn (EIP-4), context variables (getVar), data inputs, messages, address utilities
+{
+  node.mine(); // earlier sends left the wallet's box in the mempool: verify() reads boxes from blocks
+  const nodeBox = async (id) => (await fetch(`${node.url}/utxo/withPool/byId/${id}`)).json();
+  const inTokens = async (tx) => (await Promise.all(tx.inputs.map((i) => nodeBox(i.boxId)))).reduce((s, b) => s + tokenSum(b), 0n);
+  const buildCli = (spec, ...args) => new Promise((ok) => execFile(BIN, [...PRE, "build", ...args], { env }, (err, out) => ok({ out, r: JSON.parse(out) })).stdin.end(JSON.stringify(spec)));
+  const coll = (s) => `0e${s.length.toString(16).padStart(2, "0")}${hex.encode(new TextEncoder().encode(s))}`; // short Coll[Byte] of UTF-8
+
+  // mint: on the --to output (own address without --to), id = the first input's box id, EIP-4 R4 name / R5 description / R6 decimals
+  let { r } = await dry("--mint", "1000", "--name", "Flip", "--decimals", "2", "--description", "test token");
+  assert.ok(valid(r.tx), JSON.stringify(r));
+  assert.equal(r.mintedTokenId, r.tx.inputs[0].boxId);
+  assert.equal(r.tx.outputs[0].ergoTree, key.address.ergoTree, "own address without --to");
+  assert.equal(String(r.tx.outputs[0].assets.find((a) => a.tokenId === r.mintedTokenId).amount), "1000");
+  assert.deepEqual([r.tx.outputs[0].additionalRegisters.R4, r.tx.outputs[0].additionalRegisters.R5, r.tx.outputs[0].additionalRegisters.R6], [coll("Flip"), coll("test token"), coll("2")]);
+  assert.match((await dry("--mint", "0")).r.error, /mint amount/);
+  assert.match((await dry("--mint", "1", "--box-last")).r.error, /--box-last/);
+  assert.match((await dry("--mint", "1", "--to", to, "--reg", "R4=int:1")).r.error, /--reg/);
+  assert.match((await dry("--to", to, "--name", "x")).r.error, /go with --mint/);
+
+  // burn: those tokens leave, nothing else
+  ({ r } = await dry("--burn", `${TOKEN}:100`));
+  assert.ok(valid(r.tx));
+  assert.equal(sum(r.tx, tokenSum), (await inTokens(r.tx)) - 100n, "exactly 100 burned");
+  assert.deepEqual(r.burned.map((t) => [t.tokenId, String(t.amount)]), [[TOKEN, "100"]]);
+
+  // context variable read by getVar: right value passes, wrong or missing value fails the script
+  const varTree = compile("sigmaProp(getVar[Int](0).get == 7)").toHex();
+  const varBox = node.fund(varTree, 5_000_000);
+  ({ r } = await dry("--box", varBox.boxId, "--ext", "0=int:7"));
+  assert.ok(valid(r.tx), "getVar sees the context variable");
+  assert.equal(r.tx.inputs.find((i) => i.boxId === varBox.boxId).spendingProof.extension["0"], SInt(7).toHex());
+  assert.ok(!valid((await dry("--box", varBox.boxId, "--ext", "0=int:8")).r.tx), "wrong value fails");
+  assert.ok(!valid((await dry("--box", varBox.boxId)).r.tx), "missing variable fails");
+  assert.match((await dry("--to", to, "--amount", "1000000", "--ext", "0=int:7")).r.error, /--ext needs --box/);
+  assert.match((await dry("--box", varBox.boxId, "--ext", "256=int:7")).r.error, /context variable/);
+
+  // build: input extension + mint in the spec
+  const own = (await cli("boxes", me)).r.boxes[0];
+  const b = await buildCli({ inputs: [{ ...varBox, extension: { 0: "int:7" } }, own], outputs: [{ address: to, value: "1000000", mint: { amount: "5", name: "B" } }], changeAddress: me }, "--sign");
+  assert.ok(b.r.signed, b.out);
+  assert.ok(valid(b.r.signed), "build: extension signed and seen");
+  assert.equal(b.r.signed.outputs[0].assets[0].tokenId, varBox.boxId, "build: minted id = first input");
+  const burnt = await buildCli({ inputs: [own], outputs: [{ address: to, value: "1000000" }], burn: [{ tokenId: TOKEN, amount: "1" }], changeAddress: me }, "--sign");
+  assert.equal(sum(burnt.r.signed, tokenSum), tokenSum(own) - 1n, "build: burn");
+
+  // data input: read by the script, not spent
+  const dataTree = compile("sigmaProp(CONTEXT.dataInputs(0).R4[Int].get == 42)").toHex();
+  const dataLocked = node.fund(dataTree, 5_000_000);
+  const oracle = node.addBox({ transactionId: "d".repeat(64), index: 0, value: 1_000_000, ergoTree: lockTree, creationHeight: 1300000, additionalRegisters: { R4: SInt(42).toHex() } });
+  ({ r } = await dry("--box", dataLocked.boxId, "--data-box", oracle.boxId));
+  assert.ok(valid(r.tx), "the script reads the data input");
+  assert.deepEqual(r.tx.dataInputs.map((d) => d.boxId), [oracle.boxId]);
+  assert.ok(!valid((await dry("--box", dataLocked.boxId)).r.tx), "no data input: fails");
+  assert.match((await dry("--box", dataLocked.boxId, "--data-box", "e".repeat(64))).r.error, /data box not found/);
+
+  const plain0 = BigInt((await cli("min-value", "--to", me)).r.nanoErgs);
+  // messages: signed with the wallet key, verified against the address
+  ({ r } = await cli("sign-message", "--message", "hello ergo"));
+  assert.equal(r.address, me);
+  const verify = async (address, message, signature) => (await cli("verify-message", "--address", address, "--message", message, "--signature", signature)).r;
+  assert.equal((await verify(me, "hello ergo", r.signature)).valid, true);
+  assert.equal((await verify(me, "hello ergO", r.signature)).valid, false, "other message");
+  assert.equal((await verify(to, "hello ergo", r.signature)).valid, false, "other address");
+  assert.equal((await verify(me, "hello ergo", "00")).valid, false, "malformed signature");
+  assert.match((await verify(me, "hello ergo", "zz")).error, /hex/);
+  assert.match((await verify((await cli("address-info", "--tree", lockTree)).r.address, "x", r.signature)).error, /P2PK/);
+  assert.equal((await cli("sign-message", "--message", "hello ergo", "--index", "1")).r.address, root.deriveChild(1).address.encode());
+
+  // the same through PHP: a message starting with "-" survives the argv (--message=...)
+  const phpCode = `require "php/ErgoWallet.php"; $w = new ErgoWallet("ergo-wallet.mjs"); $s = $w->signMessage("-x y")["signature"];
+    echo json_encode([$w->verifyMessage("${me}", "-x y", $s), $w->verifyMessage("${me}", "-x z", $s), $w->addressInfo("${me}")["type"], $w->minBoxValue("${me}")]);`;
+  assert.deepEqual(await new Promise((ok) => execFile("php", ["-r", phpCode], { env }, (_, o) => ok(JSON.parse(o)))), [true, false, "P2PK", String(plain0)]);
+
+  // address-info / min-value (offline)
+  ({ r } = await cli("address-info", me));
+  assert.deepEqual([r.type, r.ergoTree, r.publicKey, r.network], ["P2PK", key.address.ergoTree, hex.encode(key.publicKey), "mainnet"]);
+  ({ r } = await cli("address-info", "--tree", lockTree));
+  assert.deepEqual([r.type, r.publicKey, (await cli("address-info", r.address)).r.ergoTree], ["P2S", null, lockTree]);
+  assert.match((await cli("address-info", "xyz")).r.error, /invalid address/);
+  const plain = BigInt((await cli("min-value", "--to", me)).r.nanoErgs), withToken = BigInt((await cli("min-value", "--to", me, "--token", `${TOKEN}:1`)).r.nanoErgs);
+  assert.ok(plain > 0n && withToken > plain, `a token makes the box bigger: ${plain} ${withToken}`);
+}
+
 node.close();
 console.log("ok");

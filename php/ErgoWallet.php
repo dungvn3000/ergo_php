@@ -164,10 +164,21 @@ final class ErgoWallet
      * $outs: extra plain-ERG outputs after the $to one, as [[address, nanoERG], ...]; addresses may repeat, and $to may be
      *        null when there are $outs (e.g. split a wallet: send(null, null, outs: [[$me, '1000000000'], [$me, '1000000000']])).
      *        Result 'outBoxIds' lists their box ids in the same order.
+     * $mint: a new EIP-4 token on the $to output (own address when $to is null): ['amount' => raw units, 'name' => .., 'decimals' => ..,
+     *        'description' => ..]; result 'mintedTokenId' (= the tx's first input box id). See mint().
+     * $burn: [tokenId => amount] destroyed on purpose. $ext: context variables on the $boxes inputs, [n => 'type:value']
+     *        (read by getVar[T](n)). $dataBoxes: box ids read by the contracts (CONTEXT.dataInputs), not spent.
      */
-    public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int|array $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false, array $outs = []): array
+    public function send(?string $to, ?string $amount, array $tokens = [], ?string $fee = null, int|array $index = 0, bool $dryRun = false, array $boxes = [], array $regs = [], bool $boxLast = false, array $outs = [], ?array $mint = null, array $burn = [], array $ext = [], array $dataBoxes = []): array
     {
         $args = ['send', ...self::indexArgs($index)];
+        if ($mint !== null) {
+            $args[] = '--mint=' . ($mint['amount'] ?? throw new InvalidArgumentException('mint needs an amount'));
+            foreach (['name', 'decimals', 'description'] as $k) if (isset($mint[$k])) $args[] = "--$k=" . $mint[$k]; // = form: a value may start with -
+        }
+        foreach ($burn as $id => $n) array_push($args, '--burn', "$id:$n");
+        foreach ($ext as $n => $v) array_push($args, '--ext', "$n=$v");
+        foreach ($dataBoxes as $id) array_push($args, '--data-box', $id);
         if ($to !== null) array_push($args, '--to', $to);
         foreach ($outs as [$addr, $nano]) array_push($args, '--out', "$addr:$nano");
         foreach ($boxes as $id) array_push($args, '--box', $id);
@@ -178,6 +189,55 @@ final class ErgoWallet
         if ($dryRun) $args[] = '--dry-run';
         if ($boxLast) $args[] = '--box-last';
         return $this->run($args);
+    }
+
+    /** Mint a new EIP-4 token (raw $amount, no decimals applied) to $to, or to own address. Result 'mintedTokenId'. */
+    public function mint(string $amount, ?string $name = null, ?int $decimals = null, ?string $description = null, ?string $to = null, int|array $index = 0, bool $dryRun = false): array
+    {
+        $mint = array_filter(['amount' => $amount, 'name' => $name, 'decimals' => $decimals, 'description' => $description], fn ($v) => $v !== null);
+        return $this->send($to, null, index: $index, dryRun: $dryRun, mint: $mint);
+    }
+
+    /** Destroy tokens on purpose: [tokenId => raw amount]. */
+    public function burn(array $tokens, ?string $fee = null, int|array $index = 0, bool $dryRun = false): array
+    {
+        return $this->send(null, null, fee: $fee, index: $index, dryRun: $dryRun, burn: $tokens);
+    }
+
+    /** Sign a text with the key of address $index (Fleet ErgoMessage): ['address' => .., 'message' => .., 'signature' => hex]. */
+    public function signMessage(string $message, int $index = 0): array
+    {
+        return $this->run(['sign-message', '--index', (string) $index, "--message=$message"]);
+    }
+
+    /** Whether $signature (from signMessage) is $message signed by the key of P2PK $address. No mnemonic needed. */
+    public function verifyMessage(string $address, string $message, string $signature): bool
+    {
+        return $this->run(['verify-message', "--address=$address", "--message=$message", "--signature=$signature"])['valid'];
+    }
+
+    /** ['address', 'network', 'type' => 'P2PK'|'P2SH'|'P2S', 'ergoTree', 'publicKey' (hex, P2PK only, else null)]. Offline. */
+    public function addressInfo(string $address): array
+    {
+        return $this->run(['address-info', $address]);
+    }
+
+    /** addressInfo() of the address an ergoTree (hex) has. Offline. */
+    public function addressFromTree(string $ergoTree): array
+    {
+        return $this->run(['address-info', "--tree=$ergoTree"]);
+    }
+
+    /**
+     * Smallest value (nanoERG, string) a box to $address with $tokens [tokenId => amount] and $regs may hold: the protocol's
+     * 360 nanoERG per byte. Wallets usually send at least 1000000 (0.001 ERG). Offline.
+     */
+    public function minBoxValue(string $address, array $tokens = [], array $regs = []): string
+    {
+        $args = ['min-value', "--to=$address"];
+        foreach ($tokens as $id => $n) array_push($args, '--token', "$id:$n");
+        foreach ($regs as $r => $v) array_push($args, '--reg', "$r=$v");
+        return (string) $this->run($args)['nanoErgs'];
     }
 
     /** $index: one address index, or several of the same mnemonic ([0, 1]): their boxes are all spendable, change goes to the first. */

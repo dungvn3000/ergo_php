@@ -109,6 +109,41 @@ ERGO_MNEMONIC="..." node ergo-wallet.mjs send --out 9h...:1050000000 --out 9h...
 # Not combinable with --all.
 ```
 
+### Tokens: mint and burn
+
+```bash
+# Mint a new EIP-4 token (raw amount, decimals only tell wallets how to show it) on the --to output, or on your own address.
+# Its id is the tx's first input box id. R4 name / R5 description / R6 decimals are set: no --reg, no --box-last.
+ERGO_MNEMONIC="..." node ergo-wallet.mjs send --mint 1000000 --name "My token" --decimals 2 --description "..." [--to 9h...]
+# {...,"mintedTokenId":"<64 hex>","txId":"..."}
+
+# Burn tokens on purpose: --burn <tokenId>:<amount>, repeatable. No --to needed.
+ERGO_MNEMONIC="..." node ergo-wallet.mjs send --burn 03faf2...:100
+# {...,"burned":[{"tokenId":"03faf2...","amount":100}]}
+```
+
+### Messages
+
+```bash
+# Sign a text with the key of --index (Fleet ErgoMessage): proves you control that address, no transaction
+ERGO_MNEMONIC="..." node ergo-wallet.mjs sign-message --message "login 2026-12-03 nonce 8f1c" [--index 0]
+# {"address":"9h...","message":"...","signature":"<hex>"}
+
+# Verify against a P2PK address (offline, no mnemonic)
+node ergo-wallet.mjs verify-message --address 9h... --message "login 2026-12-03 nonce 8f1c" --signature <hex>
+# {"address":"9h...","message":"...","valid":true}
+```
+
+### Address and box helpers (offline)
+
+```bash
+node ergo-wallet.mjs address-info 9h...            # {"address","network","type":"P2PK"|"P2SH"|"P2S","ergoTree","publicKey"|null}
+node ergo-wallet.mjs address-info --tree 0008cd... # the same, from an ergoTree
+# Smallest value a box may hold (protocol: 360 nanoERG per byte; wallets usually send at least 1000000)
+node ergo-wallet.mjs min-value --to 9h... [--token <tokenId>:<amount>] [--reg R4=int:1]
+# {"to":"9h...","nanoErgs":28440}
+```
+
 ## Contracts (ErgoScript)
 
 ```bash
@@ -125,6 +160,10 @@ ERGO_MNEMONIC="..." node ergo-wallet.mjs send --to NUtT... --amount 10000000
 # Without --to: sweep everything back to your own address. With --to + --amount: send it on, change back to you.
 # Wallet boxes are added if needed to pay the fee.
 ERGO_MNEMONIC="..." node ergo-wallet.mjs send --box <boxId>
+# Context variables for the --box inputs (contracts reading getVar[T](n)): --ext <n>=<type>:<value>, repeatable
+ERGO_MNEMONIC="..." node ergo-wallet.mjs send --box <boxId> --ext 0=bytes:1234
+# Data inputs (read by CONTEXT.dataInputs, not spent; anyone's box, e.g. an oracle): --data-box <boxId>, repeatable
+ERGO_MNEMONIC="..." node ergo-wallet.mjs send --box <boxId> --data-box <oracleBoxId>
 ```
 
 ### Registers (R4–R9)
@@ -166,8 +205,10 @@ echo '{
 
 Outputs keep the given order (`outputBoxIds[0]` = first output), then change and fee. Values in the result stay
 strings (EIP-12), and empty maps stay `{}`. Registers take the same `type:value` as `--reg`; outputs may carry
-`assets: [{tokenId, amount}]`, and `dataInputs: [box]` adds data inputs. The tx id does not depend on proofs, so
-`txId` is final before the other party signs.
+`assets: [{tokenId, amount}]`, and `dataInputs: [box]` adds data inputs. An output may mint a token with
+`mint: {amount, name?, decimals?, description?}` (its id = `inputs[0].boxId`; no `registers` on that output),
+`burn: [{tokenId, amount}]` destroys tokens, and an input may carry context variables as `extension: {"0": "int:7"}`
+(kept when the other party signs). The tx id does not depend on proofs, so `txId` is final before the other party signs.
 
 ### HeadsOrTails example (2 players)
 
@@ -277,6 +318,22 @@ $w->sendAll('3W...');                         // all ERG (minus fee) + all token
 $w->send('3W...', '1000000000', index: [0, 1]); // spend boxes of index 0 and 1 (same mnemonic), change to index 0
 $w->sendAll('3W...', index: [0, 1, 2]);       // sweep several addresses into one
 $w->send(null, null, outs: [['3W...', '1050000000'], ['3W...', '1050000000']]); // several outputs in one tx (split a wallet); ['outBoxIds' => [...]]
+
+// Tokens
+$t = $w->mint('1000000', 'My token', decimals: 2, description: '...'); // to own address; $t['mintedTokenId']
+$w->burn([$tokenId => '100']);
+
+// Messages (prove you control an address)
+$sig = $w->signMessage('login nonce 8f1c')['signature'];
+$w->verifyMessage('9h...', 'login nonce 8f1c', $sig);   // true/false, no mnemonic needed
+
+// Offline helpers
+$w->addressInfo('9h...');                    // ['type' => 'P2PK', 'ergoTree' => .., 'publicKey' => .., ...]
+$w->addressFromTree($ergoTree);              // same, from an ergoTree
+$w->minBoxValue('9h...', [$tokenId => '1']); // '40320' (nanoERG)
+
+// Contracts: context variables on the $boxes inputs, data inputs
+$w->send(null, null, boxes: [$boxId], ext: [0 => 'bytes:1234'], dataBoxes: [$oracleBoxId]);
 
 // Multi-party tx: only our inputs signed; $objects keeps {} for a dApp connector (see `build` above)
 $r = $w->build(['inputs' => [$myBox, $theirBox], 'outputs' => [['address' => $p2s, 'value' => '20000000']], 'changeAddress' => $them], sign: true, objects: true);

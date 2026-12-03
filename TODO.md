@@ -31,4 +31,5 @@ Cập nhật: 2026-12-02
 - [x] `ErgoNode` (PHP, curl): đọc node không cần CLI; `ErgoWallet::boxes/balance/status` dùng nó
 - [x] `build --sign`: tx nhiều bên (spec JSON qua stdin, chỉ ký input P2PK của ví mình), PHP `ErgoWallet::build()`; ErgoFlip dùng thay `bin/house-offer.mjs`
 - [x] Build 1 file bằng Bun: `npm run build`, `npm run build:linux`, `npm run test:bin`
+- [x] Mint/burn token (EIP-4), `--ext` (context variable, getVar), `--data-box`, `sign-message`/`verify-message`, `address-info`, `min-value` (CLI + PHP)
 - [x] `new` dùng CSPRNG (`crypto.getRandomValues`), tối thiểu 128 bit; `--strength` sai báo lỗi rõ ràng

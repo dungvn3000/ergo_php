@@ -18,4 +18,6 @@ echo json_encode([
     'boxes' => [array_slice($argv, 1)],
     'stdin' => stream_get_contents(STDIN),
     'empty' => new stdClass(),
+    'valid' => true,        // verify-message
+    'nanoErgs' => '28440',  // min-value
 ]), "\n";

@@ -3,7 +3,8 @@
 // Errors: {"error": "..."} on stdout, exit code 1. Secrets come from env, never argv (argv shows in `ps`).
 import { parseArgs } from "node:util";
 import { ErgoHDKey, Prover, generateMnemonic, validateMnemonic } from "@fleet-sdk/wallet";
-import { TransactionBuilder, OutputBuilder, InsufficientInputs, ErgoAddress, Network, RECOMMENDED_MIN_FEE_VALUE, SAFE_MIN_BOX_VALUE } from "@fleet-sdk/core";
+import { TransactionBuilder, OutputBuilder, InsufficientInputs, ErgoAddress, ErgoMessage, Network, RECOMMENDED_MIN_FEE_VALUE, SAFE_MIN_BOX_VALUE, estimateMinBoxValue } from "@fleet-sdk/core";
+import { hex } from "@fleet-sdk/crypto";
 import { SInt, SLong, SSigmaProp, SGroupElement, SColl, SByte } from "@fleet-sdk/serializer";
 
 const env = process.env;
@@ -110,6 +111,28 @@ function parseConst(c) {
   return [name, type === "bytes" ? SColl(SByte, v ? v : new Uint8Array()) : v]; // hex = already-serialized constant
 }
 
+// "n=type:value" -> [n, serialized constant hex]: a context variable (getVar[T](n)) on an input, for --ext and build's input extension
+function parseExt(c) {
+  const m = /^(\d{1,3})=(.+)$/.exec(c);
+  if (!m || Number(m[1]) > 255) fail(`context variable must be <0..255>=<type>:<value>, got: ${c}`);
+  const [, v] = parseConst(`v=${m[2]}`);
+  return [m[1], typeof v === "string" ? v : v.toHex()];
+}
+
+// EIP-4 token to mint: {amount, name?, decimals?, description?} -> Fleet NewToken (its id = the tx's first input box id)
+function mintSpec(m) {
+  if (!/^\d+$/.test(String(m.amount ?? "")) || BigInt(m.amount) === 0n) fail(`mint amount must be an integer > 0, got: ${m.amount}`);
+  if (m.decimals !== undefined && !(/^\d+$/.test(String(m.decimals)) && Number(m.decimals) <= 255)) fail(`mint decimals must be 0..255, got: ${m.decimals}`);
+  return Object.fromEntries(Object.entries({ amount: BigInt(m.amount), name: m.name, decimals: m.decimals === undefined ? undefined : Number(m.decimals), description: m.description }).filter(([, v]) => v !== undefined));
+}
+
+// one key for message signing: --index (default 0)
+const oneKey = (o) => {
+  if (o.index?.length > 1) fail("takes one --index");
+  const i = o.index?.[0] ?? "0";
+  return rootKey().deriveChild(/^\d+$/.test(i) ? Number(i) : fail(`invalid --index: ${i}`));
+};
+
 const nano = (s, name) => {
   if (!/^\d+$/.test(s ?? "")) throw new Error(`--${name} must be an integer nanoERG amount`);
   return BigInt(s);
@@ -193,9 +216,19 @@ const commands = {
 
   async send(o) {
     const boxIds = (o.box ?? []).map((id) => (isHex(id, 32) ? id.toLowerCase() : fail(`invalid --box id: ${id}`)));
+    const dataIds = (o["data-box"] ?? []).map((id) => (isHex(id, 32) ? id.toLowerCase() : fail(`invalid --data-box id: ${id}`)));
+    // --ext n=type:value: context variables on the --box inputs (contracts reading getVar)
+    const ext = (o.ext ?? []).map(parseExt);
+    if (ext.length && !boxIds.length) throw new Error("--ext needs --box (it goes on those inputs)");
+    // --mint <amount> [--name --decimals --description]: a new EIP-4 token on the --to output (own address without --to)
+    const mint = o.mint === undefined ? null : mintSpec({ amount: o.mint, name: o.name, decimals: o.decimals, description: o.description });
+    if (!mint && (o.name !== undefined || o.decimals !== undefined || o.description !== undefined)) throw new Error("--name/--decimals/--description go with --mint");
+    // --burn tokenId:amount, repeatable: tokens destroyed on purpose
+    const burn = (o.burn ?? []).map(parseToken);
     // --all: every own box goes in, everything minus fee (all ERG + all tokens) goes to --to as change
     const all = !!o.all;
-    if (all && (o.to === undefined || o.amount !== undefined || o.token || o.box || o.reg)) throw new Error("--all needs --to and takes no --amount/--token/--box/--reg");
+    if (all && (o.to === undefined || o.amount !== undefined || o.token || o.box || o.reg || mint || burn.length)) throw new Error("--all needs --to and takes no --amount/--token/--box/--reg/--mint/--burn");
+    if (mint && (o.reg || o["box-last"])) throw new Error("--mint takes no --reg (the token's R4-R6) and no --box-last (its id is the first input's)");
     // --out <address>:<nanoERG>, repeatable: extra plain-ERG outputs after the --to one (e.g. split a wallet into equal boxes)
     const outs = (o.out ?? []).map((v) => {
       const i = v.lastIndexOf(":");
@@ -203,21 +236,23 @@ const commands = {
       return { to: checkAddress(v.slice(0, i)), amount: nano(v.slice(i + 1), "out amount") };
     });
     if (all && outs.length) throw new Error("--all takes no --out");
-    // --box without --to: sweep those boxes to own address (e.g. withdraw from a contract); --out alone needs no --to
-    const to = o.to === undefined && (boxIds.length || outs.length) ? undefined : checkAddress(o.to ?? "");
-    const tokens = (o.token ?? []).map(parseToken);
-    // token-only send: box still must carry min ERG
-    const regs = (o.reg ?? []).map((c) => (/^R[4-9]=/.test(c) ? parseConst(c) : fail(`--reg must be R4..R9=<type>:<value>, got: ${c}`)));
-    if (regs.length && !to) throw new Error("--reg needs --to (registers go on the --to output)");
-    const amount = !to || all ? undefined : o.amount === undefined && tokens.length ? SAFE_MIN_BOX_VALUE : nano(o.amount, "amount");
-    const fee = o.fee ? nano(o.fee, "fee") : RECOMMENDED_MIN_FEE_VALUE;
     // --index repeatable: boxes of all those addresses (same mnemonic) can be spent; change goes to the first
     const indexes = [...new Set(o.index ?? ["0"])].map((i) => (/^\d+$/.test(i) ? Number(i) : fail(`invalid --index: ${i}`)));
     const root = rootKey();
     const keys = indexes.map((i) => root.deriveChild(i));
     const from = addr(keys[0]);
+    // --box without --to: sweep those boxes to own address (e.g. withdraw from a contract); --out or --burn alone need no --to
+    const to = o.to === undefined && mint ? from : o.to === undefined && (boxIds.length || outs.length || burn.length) ? undefined : checkAddress(o.to ?? "");
+    const tokens = (o.token ?? []).map(parseToken);
+    // token-only send: box still must carry min ERG
+    const regs = (o.reg ?? []).map((c) => (/^R[4-9]=/.test(c) ? parseConst(c) : fail(`--reg must be R4..R9=<type>:<value>, got: ${c}`)));
+    if (regs.length && !to) throw new Error("--reg needs --to (registers go on the --to output)");
+    const amount = !to || all ? undefined : o.amount === undefined && (tokens.length || mint) ? SAFE_MIN_BOX_VALUE : nano(o.amount, "amount");
+    const fee = o.fee ? nano(o.fee, "fee") : RECOMMENDED_MIN_FEE_VALUE;
 
-    const [info, picked, ...owned] = await Promise.all([api(`/info`), Promise.all(boxIds.map(pickBox)), ...keys.map((k) => unspentBoxes(addr(k)))]);
+    // data inputs are only read, not spent: they may be anyone's box
+    const dataBox = async (id) => (await api(`/utxo/withPool/byId/${id}`).catch(notFound)) ?? fail(`data box not found or spent: ${id}`);
+    const [info, picked, dataBoxes, ...owned] = await Promise.all([api(`/info`), Promise.all(boxIds.map(pickBox)), Promise.all(dataIds.map(dataBox)), ...keys.map((k) => unspentBoxes(addr(k)))]);
     // own boxes cover the rest (fee, shortfall)
     const inputs = [...picked, ...owned.flat().filter((b) => !boxIds.includes(b.boxId))].map(toBox);
     if (!inputs.length) throw new Error(`no unspent boxes for ${keys.map(addr).join(", ")}`);
@@ -225,12 +260,19 @@ const commands = {
     // Prover picks, per input, the key whose pubkey is in its ergoTree: works for P2PK and contracts that reduce to this key's signature (e.g. `pk && HEIGHT > deadline` after the deadline); node rejects otherwise.
     const builder = new TransactionBuilder(info.fullHeight).from(inputs, { ensureInclusion: all }).sendChangeTo(all ? to : from).payFee(fee);
     // --to output is always OUTPUTS(0): contracts like PinLock check OUTPUTS(0).R4
-    if (to && !all) builder.to(new OutputBuilder(amount, to).addTokens(tokens).setAdditionalRegisters(Object.fromEntries(regs)));
+    if (to && !all) {
+      const output = new OutputBuilder(amount, to).addTokens(tokens).setAdditionalRegisters(Object.fromEntries(regs));
+      builder.to(mint ? output.mintToken(mint) : output);
+    }
+    if (burn.length) builder.burnTokens(burn);
+    if (dataBoxes.length) builder.withDataFrom(dataBoxes.map(toBox));
     for (const x of outs) builder.to(new OutputBuilder(x.amount, x.to));
     if (boxIds.length) builder.configureSelector((s) => s.ensureInclusion(boxIds));
     const unsigned = builder.build().toEIP12Object();
     // picked boxes come first (contracts often check INPUTS(0)); --box-last puts them last for contracts reading INPUTS(INPUTS.size-1)
     if (o["box-last"]) unsigned.inputs.sort((a, b) => boxIds.includes(a.boxId) - boxIds.includes(b.boxId));
+    // context variables are part of the signed bytes: set before signing
+    if (ext.length) for (const i of unsigned.inputs) if (boxIds.includes(i.boxId)) i.extension = Object.fromEntries(ext);
     const signed = new Prover().signTransaction(unsigned, keys);
 
     // toBoxId = the --to output, found by its ergoTree rather than trusting Fleet's output order (first match: change to the same address comes later); null on a sweep
@@ -246,13 +288,16 @@ const commands = {
       return b.boxId;
     });
     const result = { from, to: to ?? from, amount: sent, tokens, boxes: boxIds, outs, fee, toBoxId, outBoxIds, outputBoxIds: signed.outputs.map((b) => b.boxId) };
+    if (mint) result.mintedTokenId = signed.inputs[0].boxId; // EIP-4: a new token's id is the first input's box id
+    if (burn.length) result.burned = burn;
     if (o["dry-run"]) return { ...result, txId: signed.id, tx: signed };
     const res = await api(`/transactions`, { body: toJson(signed) }); // node answers with the tx id as a JSON string
     return { ...result, txId: typeof res === "string" ? res : signed.id };
   },
 
   // Multi-party tx from a JSON spec on stdin (one object, or an array to build several in one call), never submitted:
-  // {height?, inputs: [box], dataInputs?: [box], outputs: [{address, value, registers?: {R4: "type:value"}, assets?: [{tokenId, amount}]}], fee?, changeAddress}
+  // {height?, inputs: [box + extension?: {"0": "type:value"}], dataInputs?: [box], outputs: [{address, value, registers?: {R4: "type:value"},
+  //  assets?: [{tokenId, amount}], mint?: {amount, name?, decimals?, description?}}], burn?: [{tokenId, amount}], fee?, changeAddress}
   // Every input is spent, in the given order. --sign signs the inputs locked by this wallet's P2PK addresses (--index)
   // and leaves the others with an empty proof, for their owner to sign (e.g. Nautilus sign_tx_inputs).
   async build(o) {
@@ -271,42 +316,82 @@ const commands = {
       const inputs = s.inputs.map(box);
       const outputs = s.outputs.map((x) => {
         const regs = Object.entries(x.registers ?? {}).map(([r, v]) => (/^R[4-9]$/.test(r) ? parseConst(`${r}=${v}`) : fail(`bad register name: ${r}`)));
-        return new OutputBuilder(nano(String(x.value), "value"), checkAddress(x.address ?? ""))
+        if (x.mint && regs.length) fail("an output that mints takes no registers (the token's R4-R6)");
+        const output = new OutputBuilder(nano(String(x.value), "value"), checkAddress(x.address ?? ""))
           .addTokens((x.assets ?? []).map((t) => parseToken(`${t.tokenId}:${t.amount}`)))
           .setAdditionalRegisters(Object.fromEntries(regs));
+        return x.mint ? output.mintToken(mintSpec(x.mint)) : output;
       });
-      const unsigned = new TransactionBuilder(s.height ?? height)
+      const burn = (s.burn ?? []).map((t) => parseToken(`${t.tokenId}:${t.amount}`));
+      const builder = new TransactionBuilder(s.height ?? height)
         .from(inputs, { ensureInclusion: true })
         .withDataFrom((s.dataInputs ?? []).map(box))
         .to(outputs)
         .sendChangeTo(checkAddress(s.changeAddress ?? ""))
-        .payFee(s.fee === undefined ? RECOMMENDED_MIN_FEE_VALUE : nano(String(s.fee), "fee"))
-        .build()
-        .toEIP12Object();
+        .payFee(s.fee === undefined ? RECOMMENDED_MIN_FEE_VALUE : nano(String(s.fee), "fee"));
+      if (burn.length) builder.burnTokens(burn);
+      const unsigned = builder.build().toEIP12Object();
       // contracts may check INPUTS(i): the order the caller gave must hold
       if (unsigned.inputs.map((i) => i.boxId).join() !== inputs.map((i) => i.boxId).join()) throw new Error("input order changed while building");
+      s.inputs.forEach((i, n) => {
+        if (i.extension && Object.keys(i.extension).length) unsigned.inputs[n].extension = Object.fromEntries(Object.entries(i.extension).map(([k, v]) => parseExt(`${k}=${v}`)));
+      });
       const signedInputs = unsigned.inputs.flatMap((i, n) => (mine.has(i.ergoTree) ? [n] : []));
       const res = { unsigned, signedInputs, otherInputs: unsigned.inputs.flatMap((_, n) => (signedInputs.includes(n) ? [] : [n])) };
       if (!o.sign) return res;
       if (!signedInputs.length) throw new Error("no input belongs to this wallet");
       // Prover signs every input with these keys; only the proofs of our own inputs are valid, the others are blanked
       const signed = new Prover().signTransaction(unsigned, keys);
-      signed.inputs = signed.inputs.map((inp, n) => (signedInputs.includes(n) ? inp : { ...inp, spendingProof: { proofBytes: "", extension: {} } }));
+      // the extension stays: it is part of the signed bytes (tx id), the other party only adds its proof
+      signed.inputs = signed.inputs.map((inp, n) => (signedInputs.includes(n) ? inp : { ...inp, spendingProof: { proofBytes: "", extension: inp.spendingProof?.extension ?? {} } }));
       return { ...res, txId: signed.id, outputBoxIds: signed.outputs.map((b) => b.boxId), signed };
     });
     // EIP-12 objects keep value/amount as strings (what dApp connectors expect), unlike the node-bound txs of `send`
     process.stdout.write(JSON.stringify(Array.isArray(parsed) ? { txs } : txs[0], (_, v) => (typeof v === "bigint" ? String(v) : v)) + "\n");
     return null;
   },
+
+  // Signs a text message with the key of --index (Fleet ErgoMessage): proves control of that address, no transaction
+  "sign-message"(o) {
+    if (o.message === undefined) throw new Error("--message is required");
+    const key = oneKey(o);
+    return { address: addr(key), message: o.message, signature: hex.encode(new Prover().signMessage(ErgoMessage.fromData(o.message, network), key)) };
+  },
+
+  // Checks a sign-message signature against a P2PK address (offline, no mnemonic needed)
+  "verify-message"(o) {
+    if (o.message === undefined) throw new Error("--message is required");
+    const a = checkAddress(o.address ?? "");
+    const pk = ErgoAddress.decode(a).getPublicKeys()[0] ?? fail(`only a P2PK address signs messages: ${a}`);
+    if (!isHex(o.signature ?? "")) throw new Error("--signature must be hex");
+    let valid = false;
+    try { valid = new Prover().verify(ErgoMessage.fromData(o.message, network), hex.decode(o.signature), pk); } catch {} // malformed proof = not valid
+    return { address: a, message: o.message, valid };
+  },
+
+  // Offline: what an address is (or which address an ergoTree has, with --tree)
+  "address-info"(o, [a]) {
+    const ad = o.tree !== undefined ? (isHex(o.tree) ? ErgoAddress.fromErgoTree(o.tree, network) : fail("--tree must be ergoTree hex")) : ErgoAddress.decode(checkAddress(a ?? ""));
+    const pk = ad.getPublicKeys()[0];
+    return { address: ad.encode(network), network: testnet ? "testnet" : "mainnet", type: { 1: "P2PK", 2: "P2SH", 3: "P2S" }[ad.type] ?? String(ad.type), ergoTree: ad.ergoTree, publicKey: pk ? hex.encode(pk) : null };
+  },
+
+  // Offline: smallest value a box to --to with these --token / --reg may hold (360 nanoERG per byte, Fleet's estimate)
+  "min-value"(o) {
+    const regs = (o.reg ?? []).map((c) => (/^R[4-9]=/.test(c) ? parseConst(c) : fail(`--reg must be R4..R9=<type>:<value>, got: ${c}`)));
+    // the size needs a creation height: any of today's (3-byte VLQ until block 2097152) gives the same estimate
+    const output = new OutputBuilder(estimateMinBoxValue(), checkAddress(o.to ?? ""), 2_000_000).addTokens((o.token ?? []).map(parseToken)).setAdditionalRegisters(Object.fromEntries(regs));
+    return { to: o.to, nanoErgs: output.value };
+  },
 };
 
 try {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { index: { type: "string", multiple: true }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, out: { type: "string", multiple: true }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" }, sign: { type: "boolean" } },
+    options: { index: { type: "string", multiple: true }, count: { type: "string" }, to: { type: "string" }, amount: { type: "string" }, out: { type: "string", multiple: true }, token: { type: "string", multiple: true }, box: { type: "string", multiple: true }, reg: { type: "string", multiple: true }, script: { type: "string" }, const: { type: "string", multiple: true }, fee: { type: "string" }, strength: { type: "string" }, "dry-run": { type: "boolean" }, "box-last": { type: "boolean" }, all: { type: "boolean" }, sign: { type: "boolean" }, mint: { type: "string" }, name: { type: "string" }, decimals: { type: "string" }, description: { type: "string" }, burn: { type: "string", multiple: true }, ext: { type: "string", multiple: true }, "data-box": { type: "string", multiple: true }, message: { type: "string" }, address: { type: "string" }, signature: { type: "string" }, tree: { type: "string" } },
   });
   const [cmd, ...rest] = positionals;
-  if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|boxes|status|compile|send|build> [options]`);
+  if (!commands[cmd]) throw new Error(`usage: ergo-wallet <new|address|balance|boxes|status|compile|send|build|sign-message|verify-message|address-info|min-value> [options]`);
   const result = await commands[cmd](values, rest);
   if (result !== null) out(result); // build writes its own output
 } catch (e) {

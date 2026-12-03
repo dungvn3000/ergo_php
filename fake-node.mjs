@@ -48,16 +48,22 @@ export async function startFakeNode({ height = 1_500_000 } = {}) {
     },
     /** per input: true if its script reduces to a proposition the proof satisfies, at HEIGHT = height + 1 */
     verify(tx) {
-      const inputs = tx.inputs.map((i) => ({ ...findBox(i.boxId), extension: {} }));
+      // context variables (getVar) are signed with the tx and seen by the script; data inputs are read-only boxes
+      const inputs = tx.inputs.map((i) => ({ ...findBox(i.boxId), extension: i.spendingProof?.extension ?? i.extension ?? {} }));
+      const dataInputs = (tx.dataInputs ?? []).map((d) => findBox(d.boxId));
       const outputs = tx.outputs.map(norm);
-      const msg = serializeTransaction({ inputs: inputs.map((i) => ({ boxId: i.boxId, extension: {} })), dataInputs: [], outputs }).toBytes();
+      // tokens in the inputs but not the outputs are burned: sigmastate wants them listed, like a wallet declares them
+      const tokenSums = (bs) => bs.flatMap((b) => b.assets ?? []).reduce((m, t) => m.set(t.tokenId, (m.get(t.tokenId) ?? 0n) + BigInt(t.amount)), new Map());
+      const outSums = tokenSums(outputs);
+      const burned = [...tokenSums(inputs)].filter(([id, n]) => n > (outSums.get(id) ?? 0n)).map(([tokenId, n]) => ({ tokenId, amount: String(n - (outSums.get(tokenId) ?? 0n)) }));
+      const msg = serializeTransaction({ inputs: inputs.map((i) => ({ boxId: i.boxId, extension: i.extension })), dataInputs: dataInputs.map((d) => ({ boxId: d.boxId })), outputs }).toBytes();
       if (hex.encode(blake2b256(msg)) !== tx.id) return tx.inputs.map(() => false);
       const ctx = mockBlockchainStateContext({ headers: { fromHeight: height } }); // preHeader = fromHeight + 1
       const prover = ProverBuilder$.create(BLOCKCHAIN_PARAMETERS, 0).build();
       const verifier = SigmaPropVerifier$.create();
       return tx.inputs.map((inp, idx) => {
         try {
-          const prop = prover.reduceTransactionInput(ctx, { inputs, dataInputs: [], outputs }, inputs, [], [], idx).reductionResult.value;
+          const prop = prover.reduceTransactionInput(ctx, { inputs, dataInputs: dataInputs.map((d) => ({ boxId: d.boxId })), outputs }, inputs, dataInputs, burned, idx).reductionResult.value;
           // like the node: a trivially true/false script needs no proof check (verifySignature can't take trivial props)
           const trivial = String(prop.sigmaBoolean);
           if (trivial === "TrueProp" || trivial === "FalseProp") return trivial === "TrueProp";

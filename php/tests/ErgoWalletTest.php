@@ -111,6 +111,25 @@ final class ErgoWalletTest extends TestCase
         $this->assertSame(['send', '--index', '0', '--box', 'b'], self::fake()->send(null, null, boxes: ['b'])['args'], 'sweep');
     }
 
+    public function testMintBurnExtDataBoxesArgs(): void
+    {
+        $r = self::fake()->send('9to', null, mint: ['amount' => '1000', 'name' => '-Flip', 'decimals' => 2, 'description' => 'a b'],
+            burn: ['tid' => '3'], ext: [0 => 'int:7'], dataBoxes: ['d1'], boxes: ['b1']);
+        $this->assertSame(['send', '--index', '0', '--mint=1000', '--name=-Flip', '--decimals=2', '--description=a b', '--burn', 'tid:3',
+            '--ext', '0=int:7', '--data-box', 'd1', '--to', '9to', '--box', 'b1'], $r['args']);
+        $this->assertSame(['send', '--index', '1', '--mint=5', '--dry-run'], self::fake()->mint('5', index: 1, dryRun: true)['args'], 'mint: only what is given');
+        $this->assertSame(['send', '--index', '0', '--burn', 'tid:9'], self::fake()->burn(['tid' => '9'])['args']);
+    }
+
+    public function testMessagesAndOfflineHelpersArgs(): void
+    {
+        $this->assertSame(['sign-message', '--index', '2', '--message=--hi there'], self::fake()->signMessage('--hi there', 2)['args'], '= form: a message may start with -');
+        $this->assertTrue(self::fake()->verifyMessage('9a', 'hi', 'ab'));
+        $this->assertSame(['address-info', '9a'], self::fake()->addressInfo('9a')['args']);
+        $this->assertSame(['address-info', '--tree=0008cd'], self::fake()->addressFromTree('0008cd')['args']);
+        $this->assertSame('28440', self::fake()->minBoxValue('9a', ['tid' => '1'], ['R4' => 'int:1']));
+    }
+
     public function testBuild(): void
     {
         $r = self::fake()->build(['inputs' => [['boxId' => 'b']], 'changeAddress' => '9me'], true, [0, 1]);
