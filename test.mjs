@@ -104,6 +104,9 @@ let bad = await dry("--to", to, "--token", `${TOKEN}:501`);
 assert.equal(bad.code, 1);
 assert.match(bad.r.error, /Insufficient/);
 assert.equal(bad.r.reason, "insufficient_inputs");
+bad = await dry("--index", "7", "--to", to, "--amount", "1000000"); // an index that never received anything
+assert.match(bad.r.error, /no unspent boxes/);
+assert.equal(bad.r.reason, "insufficient_inputs", "an empty wallet is insufficient_inputs too");
 bad = await dry("--to", to, "--token", "xyz:1");
 assert.match(bad.r.error, /--token must be/);
 

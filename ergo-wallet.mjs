@@ -259,7 +259,7 @@ const commands = {
     const [info, picked, dataBoxes, ...owned] = await Promise.all([api(`/info`), Promise.all(boxIds.map(pickBox)), Promise.all(dataIds.map(dataBox)), ...keys.map((k) => unspentBoxes(addr(k)))]);
     // own boxes cover the rest (fee, shortfall)
     const inputs = [...picked, ...owned.flat().filter((b) => !boxIds.includes(b.boxId))].map(toBox);
-    if (!inputs.length) throw new Error(`no unspent boxes for ${keys.map(addr).join(", ")}`);
+    if (!inputs.length) throw Object.assign(new Error(`no unspent boxes for ${keys.map(addr).join(", ")}`), { reason: "insufficient_inputs" }); // an empty wallet covers nothing
 
     // Prover picks, per input, the key whose pubkey is in its ergoTree: works for P2PK and contracts that reduce to this key's signature (e.g. `pk && HEIGHT > deadline` after the deadline); node rejects otherwise.
     const builder = new TransactionBuilder(info.fullHeight).from(inputs, { ensureInclusion: all }).sendChangeTo(all ? to : from).payFee(fee);
